@@ -89,13 +89,29 @@ async function myMemory(text, sl, tl) {
   return out;
 }
 
-async function translate(text, sl, tl) {
-  const providers = [googleGtx, googleChromeEx, myMemory];
+// Cloudflare Workers AI (무료 할당 10,000 neurons/day) — 외부 엔드포인트가 모두 막혔을 때의 마지막 보루
+const M2M_LANG = { 'zh-CN': 'zh', 'zh-TW': 'zh', 'en-US': 'en', 'ko-KR': 'ko', 'vi-VN': 'vi' };
+
+async function workersAI(env, text, sl, tl) {
+  if (!env || !env.AI || typeof env.AI.run !== 'function') throw new Error('ai_unavailable');
+  const source = M2M_LANG[sl] || sl;
+  const target = M2M_LANG[tl] || tl;
+  const out = await env.AI.run('@cf/meta/m2m100-1.2b', { text: text, source_lang: source, target_lang: target });
+  const translated = out && (out.translated_text || out.response);
+  if (!translated || !String(translated).trim()) throw new Error('ai_empty');
+  return String(translated).trim();
+}
+
+async function translate(text, sl, tl, env) {
+  const providers = [googleGtx, googleChromeEx];
+  if (env && env.AI) providers.push(function () { return workersAI(env, text, sl, tl); });
+  providers.push(myMemory);
+
   let lastError = null;
   for (const provider of providers) {
     try {
       const out = await provider(text, sl, tl);
-      if (out && out.trim()) return { text: out.trim(), provider: provider.name };
+      if (out && out.trim()) return { text: out.trim(), provider: provider.name || 'workers_ai' };
     } catch (err) {
       lastError = err;
     }
@@ -160,7 +176,7 @@ export class ChatRoom {
     let translateError = null;
     if (srcLang !== dstLang) {
       try {
-        const result = await translate(text, srcLang, dstLang);
+        const result = await translate(text, srcLang, dstLang, this.env);
         transText = result.text;
         translated = true;
       } catch (err) {

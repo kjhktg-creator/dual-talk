@@ -10,13 +10,14 @@ class MockStorage {
   async getAlarm() { return this.alarmAt; }
 }
 
-function makeEnv() {
+function makeEnv(ai) {
   const rooms = new Map();
-  return {
+  const env = {
+    AI: ai,
     ROOMS: {
       idFromName(name) { return name; },
       get(id) {
-        if (!rooms.has(id)) rooms.set(id, new ChatRoom({ storage: new MockStorage() }, {}));
+        if (!rooms.has(id)) rooms.set(id, new ChatRoom({ storage: new MockStorage() }, env));
         const room = rooms.get(id);
         return {
           async fetch(url, init) {
@@ -27,6 +28,7 @@ function makeEnv() {
     },
     _rooms: rooms,
   };
+  return env;
 }
 
 const env = makeEnv();
@@ -191,6 +193,46 @@ function ok(name) { passed++; console.log('PASS  ' + name); }
   const g = await call('/api/messages?room=TTL001&since=0');
   assert.equal(g.body.messages.length, 0);
   ok('24시간 TTL 알람 예약 + 알람 시 기록 삭제');
+}
+
+// 13. Google 계열이 모두 막히면 Workers AI(m2m100)로 번역
+{
+  const aiCalls = [];
+  const envAi = makeEnv({
+    async run(model, input) {
+      aiCalls.push({ model, input });
+      return { translated_text: 'Chào anh, rất vui được gặp anh' };
+    },
+  });
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('blocked', { status: 503 });
+  const res = await worker.fetch(new Request(BASE + '/api/send?room=AITEST', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ text: '안녕하세요, 반갑습니다', srcLang: 'ko', dstLang: 'vi', senderId: 'u1' }),
+  }), envAi);
+  globalThis.fetch = realFetch;
+  const body = await res.json();
+  assert.equal(body.ok, true);
+  assert.equal(body.message.transText, 'Chào anh, rất vui được gặp anh');
+  assert.equal(aiCalls.length, 1);
+  assert.equal(aiCalls[0].model, '@cf/meta/m2m100-1.2b');
+  assert.deepEqual(aiCalls[0].input, { text: '안녕하세요, 반갑습니다', source_lang: 'ko', target_lang: 'vi' });
+  ok('외부 번역 전부 실패 → Workers AI(m2m100) 폴백');
+}
+
+// 14. AI 바인딩이 없어도 동작(마지막은 MyMemory)
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('mymemory')) {
+      return new Response(JSON.stringify({ responseData: { translatedText: 'Xin chào' } }), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    return new Response('blocked', { status: 503 });
+  };
+  const r = await post('/api/send?room=NOAI01', { text: '안녕', srcLang: 'ko', dstLang: 'vi', senderId: 'u1' });
+  globalThis.fetch = realFetch;
+  assert.equal(r.body.message.transText, 'Xin chào');
+  ok('AI 바인딩 없이도 MyMemory 폴백으로 번역');
 }
 
 console.log('\n' + passed + ' tests passed');

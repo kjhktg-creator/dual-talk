@@ -14,5 +14,8 @@
     { "tag": "v1", "new_sqlite_classes": ["ChatRoom"] }
   ],
 
+  // 외부 번역 엔드포인트가 모두 막혔을 때 쓰는 마지막 번역 수단 (무료 할당 10,000 neurons/day)
+  "ai": { "binding": "AI" },
+
   "observability": { "enabled": true }
 }

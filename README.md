@@ -28,7 +28,7 @@ Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서�
 | 실시간 동기화 | 1초마다 새 메시지 확인 (Durable Object가 방별 저장) |
 | 읽어 주기 | 🔊 말풍선 듣기 + 자동 읽기 토글 |
 | 큰 글씨 | 말풍선 탭 → 전체 화면 큰 글씨 |
-| 3단계 번역 | Google gtx → Google dict-chrome-ex → MyMemory 순서로 자동 재시도, 모두 실패하면 원문만 표시 |
+| 4단계 번역 | Google gtx → Google dict-chrome-ex → Workers AI(m2m100) → MyMemory 순서로 자동 재시도, 모두 실패하면 원문만 표시 |
 | 안전 | 모든 메시지는 `textContent`로만 그려서 XSS 차단, 방 코드는 영문·숫자 4~12자만 허용 |
 | 자동 정리 | 마지막 대화 후 24시간이 지나면 그 방의 기록은 자동 삭제 (최근 200개만 보관) |
 
@@ -49,7 +49,7 @@ Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서�
 wrangler.jsonc        배포 설정 (Worker 이름, DO 바인딩 ROOMS, 마이그레이션)
 src/index.js          Worker 라우팅 + ChatRoom(Durable Object) + 번역 폴백 체인
 src/ui.js             화면 한 장(HTML/CSS/클라이언트 JS) — Worker가 그대로 서빙
-test/worker.test.mjs  서버 로직 테스트 12개
+test/worker.test.mjs  서버 로직 테스트 14개
 test/client.test.mjs  화면 로직 테스트 10개 (최소 DOM 구현으로 실행)
 scripts/check.py      HTML 추출 + JS 문법 검사
 ```
@@ -77,6 +77,7 @@ node test/client.test.mjs
 
 ## 참고
 
-- 번역은 Google의 공개(비공식) 엔드포인트를 사용합니다. API 키가 필요 없는 대신, 아주 많은 호출이 몰리면 일시적으로 막힐 수 있어 2·3순위 경로로 자동 재시도합니다. 자주 막히면 Cloudflare AI 번역 등 정식 API 키 방식으로 바꾸는 것을 권합니다.
+- 번역은 키가 필요 없는 경로를 순서대로 시도합니다: Google gtx → Google dict-chrome-ex → **Cloudflare Workers AI**(`@cf/meta/m2m100-1.2b`, 무료 할당 10,000 neurons/day) → MyMemory. 앞 경로가 막혀도 다음 경로가 받아 주고, 전부 실패하면 원문만 표시합니다.
+- Workers AI 바인딩이 필요 없으면 `wrangler.jsonc`의 `"ai"` 항목만 지우면 됩니다(나머지는 그대로 동작).
 - 마이크는 HTTPS에서만 동작합니다. `workers.dev` 주소는 HTTPS라 바로 됩니다.
 - 이 앱은 대화를 서버에 보관합니다(최대 200개, 24시간). 민감한 내용은 대화 후 **비우기**를 눌러 주세요.
