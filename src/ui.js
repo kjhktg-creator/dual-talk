@@ -85,6 +85,7 @@ export const HTML = `<!doctype html>
   .warn-text { font-size: 11px; margin: 5px 0 0; opacity: .8; }
   .bubble-foot { display: flex; justify-content: flex-end; gap: 6px; margin-top: 6px; }
   .speak-btn { border: none; border-radius: 8px; padding: 3px 8px; font-size: 11px; font-weight: 700; cursor: pointer; font-family: inherit; background: rgba(128,128,128,0.16); color: inherit; }
+  .msg-row.mine .speak-btn { background: rgba(255,255,255,0.24); }
   .composer { background: var(--surface); border-top: 1px solid var(--border); padding: 9px 12px calc(9px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px; flex-shrink: 0; }
   .input-row { display: flex; align-items: flex-end; gap: 7px; }
   textarea { flex: 1; min-width: 0; resize: none; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 14px; padding: 10px 12px; font-size: 16px; line-height: 1.4; max-height: 120px; font-family: inherit; }
@@ -96,7 +97,7 @@ export const HTML = `<!doctype html>
   .send-btn { background: var(--accent); color: #fff; }
   .send-btn:disabled { opacity: .5; cursor: default; }
   .status-line { font-size: 11px; color: var(--text-sub); display: flex; justify-content: space-between; gap: 8px; }
-  .modal { position: fixed; inset: 0; background: rgba(10,12,18,0.94); color: #fff; display: none; flex-direction: column; justify-content: center; align-items: center; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); z-index: 50; text-align: center; }
+  .modal { position: fixed; inset: 0; background: rgba(8,10,16,0.985); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); color: #fff; display: none; flex-direction: column; justify-content: center; align-items: center; padding: 24px 20px calc(24px + env(safe-area-inset-bottom)); z-index: 50; text-align: center; }
   .modal.open { display: flex; }
   .big-trans { font-size: clamp(26px, 7vw, 44px); font-weight: 800; line-height: 1.35; word-break: break-word; margin: 0; white-space: pre-wrap; }
   .big-orig { font-size: 16px; color: rgba(255,255,255,0.68); margin: 16px 0 0; white-space: pre-wrap; }
@@ -111,6 +112,11 @@ export const HTML = `<!doctype html>
   .qr-actions .primary { background: #5b4bff; color: #fff; }
   .qr-actions .ghost { background: #eef0f6; color: #141722; }
   .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  @media (max-width: 380px) {
+    .lang-select { font-size: 12px; padding: 9px 5px; }
+    .brand { font-size: 15px; }
+    .icon-btn { padding: 6px 7px; font-size: 11px; }
+  }
 </style>
 </head>
 <body>
