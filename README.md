@@ -52,6 +52,7 @@ src/ui.js             화면 한 장(HTML/CSS/클라이언트 JS) — Worker가 
 test/worker.test.mjs  서버 로직 테스트 14개
 test/client.test.mjs  화면 로직 테스트 10개 (최소 DOM 구현으로 실행)
 scripts/check.py      HTML 추출 + JS 문법 검사
+scripts/preview_server.py  wrangler 없이 화면만 확인하는 미리보기 서버(python3 scripts/preview_server.py 8766)
 ```
 
 ### API
