@@ -48,6 +48,8 @@ class H(BaseHTTPRequestHandler):
         q = parse_qs(u.query)
         if u.path in ("/", "/index.html"):
             return self._send(200, HTML.read_bytes(), "text/html; charset=utf-8")
+        if u.path == "/api/health":
+            return self._send(200, json.dumps({"ok": True, "app": "dual-talk", "version": "2.0.0-preview", "glossary_count": 70}))
         if u.path == "/api/messages":
             room = (q.get("room", [""])[0] or "").upper()
             since = int((q.get("since", ["0"])[0] or 0) or 0)
@@ -74,6 +76,36 @@ class H(BaseHTTPRequestHandler):
                    "origText": text, "transText": trans, "translated": sl != tl, "createdAt": "2026-12-12T14:10:00.000Z"}
             MESSAGES.setdefault(room, []).append(msg)
             return self._send(200, json.dumps({"ok": True, "message": msg}))
+        if u.path == "/api/translate":
+            text = (body.get("text") or "").strip()
+            if not text:
+                return self._send(400, json.dumps({"ok": False, "error": "empty_text"}))
+            mode = body.get("mode") or "auto"
+            if mode == "ko2vi":
+                sl, tl = "ko", "vi"
+            elif mode == "vi2ko":
+                sl, tl = "vi", "ko"
+            elif body.get("srcLang") and body.get("dstLang"):
+                sl, tl = body["srcLang"], body["dstLang"]
+            else:
+                sl = "ko" if any("가" <= ch <= "힣" for ch in text) else "vi"
+                tl = "vi" if sl == "ko" else "ko"
+            trans = "(미리보기용 번역) " + text
+            res = {"ok": True, "mode": mode, "detected": sl, "src_lang": sl, "dst_lang": tl, "source_text": text,
+                   "translation": trans, "engine": "online", "engine_label": "온라인 번역", "apply_as": "replace",
+                   "suggestion": None, "note": "", "reading": "", "reading_of": "", "reading_label": "읽기 보조",
+                   "hints": [], "corrections": [], "suggestions": [], "translated": True, "latency_ms": 0}
+            return self._send(200, json.dumps(res, ensure_ascii=False))
+        if u.path == "/api/update":
+            items = MESSAGES.get(room, [])
+            for m in items:
+                if m["id"] == body.get("id"):
+                    patch = body.get("patch") or {}
+                    for k in ("origText", "transText", "fav", "editedSrc", "editedTrans", "reading", "readingOf", "engine", "note", "suggestion", "translated"):
+                        if k in patch:
+                            m[k] = patch[k]
+                    return self._send(200, json.dumps({"ok": True, "message": m}, ensure_ascii=False))
+            return self._send(404, json.dumps({"ok": False, "error": "not_found"}))
         if u.path == "/api/clear":
             MESSAGES[room] = []
             return self._send(200, json.dumps({"ok": True, "cleared": True}))

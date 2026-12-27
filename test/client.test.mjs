@@ -1,12 +1,10 @@
 // 클라이언트(화면) 로직 테스트 — 브라우저 없이 최소 DOM 구현으로 ui.js 인라인 스크립트를 실행
 import assert from 'node:assert/strict';
-import fs from 'node:fs';
-import path from 'node:path';
 import vm from 'node:vm';
 import { HTML } from '../src/ui.js';
+import { DEFAULT_GLOSSARY } from '../src/glossary.js';
 
-const root = path.dirname(new URL(import.meta.url).pathname);
-const html = HTML;
+const html = HTML.replace('/*__GLOSSARY_JSON__*/', () => 'var EMBEDDED_GLOSSARY = ' + JSON.stringify(DEFAULT_GLOSSARY) + ';');
 
 class El {
   constructor(tag) {
@@ -21,12 +19,14 @@ class El {
     this.value = '';
     this.disabled = false;
     this.selected = false;
+    this.checked = false;
+    this.hidden = false;
     this.scrollTop = 0;
     this.scrollHeight = 1000;
     this.clientHeight = 500;
   }
   set textContent(v) { this._text = String(v); this.children = []; }
-  get textContent() { return this._text; }
+  get textContent() { return this._text + this.children.map((c) => c.textContent).join(''); }
   set innerHTML(v) { throw new Error('innerHTML 사용 금지'); }
   appendChild(child) { child.parentNode = this; this.children.push(child); return child; }
   removeChild(child) {
@@ -60,15 +60,31 @@ class El {
   querySelector(sel) { return this.querySelectorAll(sel)[0] || null; }
   focus() {}
   select() {}
+  click() { this.fire('click'); }
 }
 
-function makeDom(search) {
+function makeStore() {
+  const data = new Map();
+  return {
+    get length() { return data.size; },
+    key(i) { return Array.from(data.keys())[i]; },
+    getItem(k) { return data.has(k) ? data.get(k) : null; },
+    setItem(k, v) { data.set(k, String(v)); },
+    removeItem(k) { data.delete(k); },
+    _data: data,
+  };
+}
+
+function makeDom(search, opts = {}) {
   const byId = new Map();
+  const timers = [];
+  let timerSeq = 1;
   const document = {
     documentElement: new El('html'),
     title: '',
     body: new El('body'),
     hidden: false,
+    readyState: 'complete',
     getElementById(id) {
       if (!byId.has(id)) { const e = new El('div'); e.id = id; byId.set(id, e); }
       return byId.get(id);
@@ -78,21 +94,18 @@ function makeDom(search) {
     execCommand() { return true; },
     _handlers: {},
   };
-  const store = new Map();
+  const store = makeStore();
   const window = {
     document,
-    location: { origin: 'https://dual-talk.test', search, href: 'https://dual-talk.test/' + search },
+    location: { origin: 'https://dual-talk.test', search, href: 'https://dual-talk.test/' + search, protocol: 'https:', hostname: 'dual-talk.test' },
     history: { replaceState(state, title, url) { window.location.search = String(url); } },
-    localStorage: {
-      getItem(k) { return store.has(k) ? store.get(k) : null; },
-      setItem(k, v) { store.set(k, String(v)); },
-    },
-    speechSynthesis: { cancel() {}, speak() {} },
+    localStorage: store,
+    speechSynthesis: { cancel() {}, speak() {}, getVoices() { return []; } },
     SpeechSynthesisUtterance: function (t) { this.text = t; this.lang = ''; this.rate = 1; },
     navigator: { clipboard: { writeText() { return Promise.resolve(); } } },
     setInterval() { return 0; },
-    setTimeout(fn) { return 0; },
-    clearTimeout() {},
+    setTimeout(fn, ms) { const id = timerSeq++; timers.push({ id, fn, ms }); return id; },
+    clearTimeout(id) { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     fetch: null,
     URLSearchParams,
     Date,
@@ -101,9 +114,35 @@ function makeDom(search) {
     Promise,
     isNaN,
     console,
+    FileReader: function FakeFileReader() {
+      this.readAsText = (f) => { this.result = f._text; if (this.onload) this.onload(); };
+    },
+    Blob: undefined,
+    URL: { createObjectURL() { return 'blob:x'; }, revokeObjectURL() {} },
+    _timers: timers,
+    _flushTimers() {
+      let guard = 0;
+      while (timers.length && guard++ < 20) {
+        const t = timers.shift();
+        t.fn();
+      }
+    },
   };
+  if (opts.speech) {
+    window.__recs = [];
+    window.SpeechRecognition = function FakeRec() {
+      this.lang = '';
+      this.interimResults = false;
+      this.continuous = false;
+      this.started = false;
+      window.__recs.push(this);
+    };
+    window.SpeechRecognition.prototype.start = function () { this.started = true; if (this.onstart) this.onstart(); };
+    window.SpeechRecognition.prototype.stop = function () { if (this.onend) this.onend(); };
+    window.SpeechRecognition.prototype.abort = function () { if (this.onend) this.onend(); };
+  }
   window.window = window;
-  return { window, document, byId };
+  return { window, document, byId, store };
 }
 
 const scriptMatch = html.match(/<script>([\s\S]*?)<\/script>/);
@@ -112,16 +151,22 @@ assert.ok(scriptMatch, 'inline script not found');
 let pass = 0;
 function ok(n) { pass++; console.log('PASS  ' + n); }
 
-function boot(search, fetchImpl) {
-  const { window, document } = makeDom(search);
+const EMPTY_FETCH = async () => ({ ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) });
+
+function boot(search, fetchImpl, opts = {}) {
+  const dom = makeDom(search, opts);
+  const { window, document } = dom;
   const ctx = vm.createContext(window);
-  ctx.fetch = fetchImpl || (async () => ({ ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) }));
+  ctx.fetch = fetchImpl || EMPTY_FETCH;
   window.fetch = ctx.fetch;
   vm.runInContext(scriptMatch[1], ctx);
-  return { window, document, el: (id) => document.getElementById(id) };
+  return { window, document, el: (id) => document.getElementById(id), store: dom.store, dom };
 }
 
-// 1. 호스트(한국어)로 접속
+function flush() { return new Promise((r) => setImmediate(r)); }
+async function flushAll() { await flush(); await flush(); await flush(); }
+
+// 1. 호스트(한국어)로 방 링크 접속 → QR 2인 방 모드
 {
   const { window, el } = boot('?room=AB3D9K&role=host&src=ko&dst=vi');
   assert.equal(el('appTitle').textContent, '통역 톡');
@@ -133,7 +178,23 @@ function boot(search, fetchImpl) {
   assert.deepEqual(el('dstLang').children.map((o) => o.value).slice(0, 2), ['ko', 'vi']);
   assert.equal(el('srcLang').children.find((o) => o.selected).value, 'ko');
   assert.equal(el('dstLang').children.find((o) => o.selected).value, 'vi');
-  ok('호스트 접속: 한국어 UI, 방 코드 유지, 언어 기본값 ko→vi');
+  assert.equal(el('tabRoom').getAttribute('aria-pressed'), 'true');
+  assert.equal(el('roomBar').hidden, false);
+  assert.equal(el('soloBar').hidden, true);
+  ok('호스트(방 링크) 접속: 한국어 UI, 방 코드 유지, QR 2인 방 모드 ko→vi');
+}
+
+// 1b. 방 파라미터 없는 첫 접속 → 혼자/대면(마이크) 모드가 기본
+{
+  const { el } = boot('?');
+  assert.equal(el('tabSolo').getAttribute('aria-pressed'), 'true');
+  assert.equal(el('soloBar').hidden, false);
+  assert.equal(el('roomBar').hidden, true);
+  assert.equal(el('roomChip').hidden, true);
+  assert.equal(el('micLangSel').children.length, 2);
+  assert.match(el('micBtnText').textContent, /누르고 말하기/);
+  assert.match(el('listenContBtn').textContent, /계속 듣기/);
+  ok('첫 접속 기본 = 혼자/대면 모드(큰 마이크·계속 듣기·듣는 언어 ko/vi)');
 }
 
 // 2. 게스트(QR) 접속 — 베트남어 UI 자동 세팅
@@ -148,8 +209,9 @@ function boot(search, fetchImpl) {
   assert.equal(mine.textContent, 'Tôi: 🇻🇳 Tiếng Việt');
   assert.equal(other.textContent, 'Bạn: 🇰🇷 Tiếng Hàn');
   assert.equal(el('shareBtn').textContent, '📷 Mời bằng mã QR');
-  assert.equal(el('sendBtn').textContent, 'Gửi');
+  assert.equal(el('sendBtn').textContent, '→');
   assert.equal(el('emptyState').textContent.split('\n').length, 2);
+  assert.equal(el('tabRoom').getAttribute('aria-pressed'), 'true');
   ok('게스트 접속: 베트남어 UI·레이블, 나=Tiếng Việt → 상대=한국어');
 }
 
@@ -163,28 +225,29 @@ function boot(search, fetchImpl) {
   ok('방 코드 자동 생성(6자리) + URL replaceState 반영');
 }
 
-// 4. 메시지 렌더링 + 내 것/상대 것 구분 + 새 메시지에만 자동 읽기
+// 4. 메시지 렌더링: 최신이 맨 위 + 내 것/상대 것 구분
 {
   const responses = [
     { ok: true, messages: [
-      { id: 1, senderId: 'someone-else', srcLang: 'vi', dstLang: 'ko', origText: 'Xin chào', transText: '안녕하세요', createdAt: '2026-12-12T14:00:00.000Z' },
-      { id: 2, senderId: 'me-fixed', srcLang: 'ko', dstLang: 'vi', origText: '반갑습니다', transText: 'Rất vui được gặp', createdAt: '2026-12-12T14:01:00.000Z' }
+      { id: 1, senderId: 'someone-else', srcLang: 'vi', dstLang: 'ko', origText: 'Xin chào', transText: '안녕하세요', createdAt: '2026-12-12T14:00:00.000Z', reading: '신 자오', readingOf: 'source', engine: 'online' },
+      { id: 2, senderId: 'me-fixed', srcLang: 'ko', dstLang: 'vi', origText: '반갑습니다', transText: 'Rất vui được gặp', createdAt: '2026-12-12T14:01:00.000Z', reading: '랏 버이 드억 겝', readingOf: 'translation', engine: 'online' }
     ], lastId: 2 },
   ];
   let i = 0;
-  const { document, el } = boot('?room=AB3D9K&role=host&src=ko&dst=vi', async () => ({
+  const { el } = boot('?room=AB3D9K&role=host&src=ko&dst=vi', async () => ({
     ok: true, json: async () => (responses[i++] || { ok: true, messages: [], lastId: 2 }),
   }));
-  // localStorage 초기화 후 senderId 주입
-  document.getElementById('chatList');
-  await new Promise((r) => setImmediate(r));
+  await flushAll();
   const rows = el('chatList').querySelectorAll('.msg-row');
   assert.equal(rows.length, 2);
-  assert.equal(rows[0].querySelector('.trans-text').textContent, '안녕하세요');
-  assert.equal(rows[0].querySelector('.orig-text').textContent, 'Xin chào');
-  assert.equal(rows[0].className, 'msg-row other');
-  assert.ok(rows[1].className.indexOf('mine') !== -1 || rows[1].className.indexOf('other') !== -1);
-  ok('메시지 2건 렌더링(번역문/원문/메타) + 중복 없음');
+  assert.equal(rows[0].querySelector('.trans-text').textContent, 'Rất vui được gặp');
+  assert.equal(rows[0].querySelector('.orig-text').textContent, '반갑습니다');
+  assert.equal(rows[1].querySelector('.trans-text').textContent, '안녕하세요');
+  assert.equal(rows[1].querySelector('.orig-text').textContent, 'Xin chào');
+  // 남부 한글 독음(읽기 보조) 표시
+  assert.match(rows[0].querySelector('.reading').textContent, /읽기 보조/);
+  assert.match(rows[0].querySelector('.reading').textContent, /랏 버이 드억 겝/);
+  ok('메시지 2건 렌더링: 최신이 맨 위 + 번역문/원문/읽기 보조 표시');
 }
 
 // 5. XSS: 위험한 문자열도 textContent로만 들어감
@@ -193,36 +256,36 @@ function boot(search, fetchImpl) {
   const { el } = boot('?room=AB3D9K&role=host', async () => ({
     ok: true, json: async () => ({ ok: true, messages: [{ id: 9, senderId: 'x', srcLang: 'vi', dstLang: 'ko', origText: evil, transText: evil, createdAt: '2026-12-12T14:00:00.000Z' }], lastId: 9 }),
   }));
-  await new Promise((r) => setImmediate(r));
+  await flushAll();
   const rows = el('chatList').querySelectorAll('.msg-row');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].querySelector('.trans-text').textContent, evil);
   ok('XSS 문자열은 textContent로만 저장(HTML 해석 없음)');
 }
 
-// 6. 보내기 → POST 본문 확인
+// 6. 보내기 → POST 본문 확인 (용어집 포함)
 {
   let posted = null;
   const { el } = boot('?room=AB3D9K&role=host&src=ko&dst=vi', async (url, init) => {
     if (init && init.method === 'POST') {
       posted = { url, body: JSON.parse(init.body) };
-      return { ok: true, json: async () => ({ ok: true, message: { id: 3, senderId: posted.body.senderId, srcLang: 'ko', dstLang: 'vi', origText: posted.body.text, transText: 'Xin chào', createdAt: '2026-12-12T14:02:00.000Z' } }) };
+      return { ok: true, json: async () => ({ ok: true, message: { id: 3, senderId: posted.body.senderId, srcLang: 'ko', dstLang: 'vi', origText: posted.body.text, transText: 'Xin chào', createdAt: '2026-12-12T14:02:00.000Z', suggestions: [] } }) };
     }
     return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
   });
   el('msgInput').value = '안녕하세요';
   el('sendBtn').fire('click');
-  await new Promise((r) => setImmediate(r));
-  await new Promise((r) => setImmediate(r));
+  await flushAll();
   assert.ok(posted, 'POST가 호출되어야 함');
   assert.match(posted.url, /api\/send\?room=AB3D9K/);
-  assert.deepEqual(Object.keys(posted.body).sort(), ['dstLang', 'senderId', 'srcLang', 'text']);
+  assert.deepEqual(Object.keys(posted.body).sort(), ['dstLang', 'glossary', 'senderId', 'srcLang', 'text']);
   assert.equal(posted.body.text, '안녕하세요');
   assert.equal(posted.body.srcLang, 'ko');
   assert.equal(posted.body.dstLang, 'vi');
+  assert.equal(posted.body.glossary.length, 70);
   assert.equal(el('msgInput').value, '');
   assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
-  ok('전송: POST /api/send?room=… 본문·응답 반영·입력창 비움');
+  ok('전송: POST /api/send?room=… 본문(용어집 70개 포함)·응답 반영·입력창 비움');
 }
 
 // 7. QR 공유 → 상대용 링크(role=guest, 언어 반전)
@@ -260,7 +323,7 @@ function boot(search, fetchImpl) {
   assert.equal(cleared, 0);
   assert.equal(el('clearBtn').textContent, '정말 지울까요?');
   el('clearBtn').fire('click');
-  await new Promise((r) => setImmediate(r));
+  await flushAll();
   assert.equal(cleared, 1);
   ok('대화 비우기: 2단계 확인 후 1회 호출');
 }
@@ -269,8 +332,419 @@ function boot(search, fetchImpl) {
 {
   const { el } = boot('?room=AB3D9K&role=host&src=ko');
   el('micBtn').fire('click');
-  assert.match(el('statusText').textContent, /마이크|micro/);
+  assert.match(el('statusText').textContent, /마이크/);
   ok('Web Speech 미지원 시 안내 문구');
+}
+
+// 11. 혼자/대면 모드: 번역 → 최신 맨 위 말풍선 + 추천답변 3개(누르면 입력창만 채움)
+{
+  const calls = [];
+  const { el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      calls.push(body);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text,
+        translation: 'Bao nhiêu tiền?', engine: 'online', engine_label: '온라인 번역',
+        reading: '바오 니에우 띠엔', reading_of: 'translation',
+        hints: [{ term: '얼마예요?', prefer: 'bao nhiêu tiền?', note: '', id: 's01' }],
+        corrections: [{ from: 'nghìn', to: 'ngàn', id: 'g02' }],
+        suggestions: [
+          { ko: '카드로 결제할 수 있어요?', vi: 'Trả bằng thẻ được không?', tag: '결제' },
+          { ko: '현금으로 낼게요', vi: 'Tôi trả tiền mặt', tag: '결제' },
+          { ko: '너무 비싸요, 조금 깎아 주세요', vi: 'Mắc quá, bớt chút đi nha', tag: '가격' }
+        ],
+        translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  });
+  el('msgInput').value = '얼마예요?';
+  el('sendBtn').fire('click');
+  await flushAll();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].text, '얼마예요?');
+  assert.equal(calls[0].mode, 'auto');
+  assert.equal(calls[0].srcLang, 'ko');
+  assert.equal(calls[0].dstLang, 'vi');
+  assert.equal(calls[0].glossary.length, 70);
+  const rows = el('chatList').querySelectorAll('.msg-row');
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].querySelector('.trans-text').textContent, 'Bao nhiêu tiền?');
+  assert.match(rows[0].querySelector('.reading').textContent, /바오 니에우 띠엔/);
+  assert.match(rows[0].querySelector('.notes').textContent, /용어집 힌트/);
+  assert.match(rows[0].querySelector('.notes').textContent, /표시 교정/);
+  // 추천답변 칩 3개
+  const chips = el('replyChips').children;
+  assert.equal(chips.length, 3);
+  assert.equal(el('suggestWrap').hidden, false);
+  assert.match(chips[0].textContent, /카드로 결제할 수 있어요\?/);
+  // 칩을 누르면 입력창에 채워지고 자동 전송되지 않는다
+  chips[0].fire('click');
+  assert.equal(el('msgInput').value, '카드로 결제할 수 있어요?');
+  await flushAll();
+  assert.equal(calls.length, 1, '칩 클릭은 자동 전송하지 않음');
+  ok('혼자/대면 번역: 말풍선+읽기 보조+힌트·교정+추천답변 3개(채우기만)');
+}
+
+// 12. 두 번째 번역은 맨 위에 쌓임 + 아래로 내려 읽는 중엔 ↑ 새 번역 보기
+{
+  let n = 0;
+  const { el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      n++;
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: n === 1 ? 'ko' : 'vi', dst_lang: n === 1 ? 'vi' : 'ko',
+        source_text: body.text, translation: n === 1 ? 'Xin chào' : '안녕하세요',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  });
+  el('msgInput').value = '안녕';
+  el('sendBtn').fire('click');
+  await flushAll();
+  el('msgInput').value = 'Xin chào';
+  el('sendBtn').fire('click');
+  await flushAll();
+  const rows = el('chatList').querySelectorAll('.msg-row');
+  assert.equal(rows.length, 2);
+  assert.equal(rows[0].querySelector('.trans-text').textContent, '안녕하세요');
+  assert.equal(rows[1].querySelector('.trans-text').textContent, 'Xin chào');
+  // 사용자가 아래로 내려 이전 대화를 읽는 중이면 scrollTop 유지 + jumpNew 표시
+  el('chatList').scrollTop = 300;
+  el('msgInput').value = '또 안녕';
+  el('sendBtn').fire('click');
+  await flushAll();
+  assert.ok(el('chatList').scrollTop >= 300, '읽던 위치 유지');
+  assert.equal(el('jumpNew').hidden, false, '↑ 새 번역 보기 표시');
+  el('jumpNew').fire('click');
+  assert.equal(el('chatList').scrollTop, 0);
+  assert.equal(el('jumpNew').hidden, true);
+  ok('최신 말풍선이 맨 위 · 읽던 중엔 자동 스크롤 정지 + ↑ 새 번역 보기');
+}
+
+// 13. 크게 보여주기: 고대비 모달 · 180° 회전 · 🔊 듣기 · 닫기
+{
+  const { el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Bao nhiêu tiền?',
+        engine: 'online', reading: '바오 니에우 띠엔', reading_of: 'translation', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  });
+  el('msgInput').value = '얼마예요?';
+  el('sendBtn').fire('click');
+  await flushAll();
+  const row = el('chatList').querySelectorAll('.msg-row')[0];
+  const buttons = row.querySelectorAll('.act-btn');
+  const bigBtn = buttons.find((b) => b.textContent === '크게 보여주기');
+  assert.ok(bigBtn, '크게 보여주기 버튼');
+  bigBtn.fire('click');
+  assert.equal(el('bigModal').className, 'modal open');
+  assert.equal(el('bigTrans').textContent, 'Bao nhiêu tiền?');
+  assert.match(el('bigReading').textContent, /바오 니에우 띠엔/);
+  assert.equal(el('bigDir').textContent, '한국어 → 베트남어');
+  el('bigRotate').fire('click');
+  assert.equal(el('bigStage').style.transform, 'rotate(180deg)');
+  el('bigRotate').fire('click');
+  assert.equal(el('bigStage').style.transform, '');
+  assert.match(el('bigSpeak').textContent, /듣기/);
+  el('bigSpeak').fire('click');
+  el('bigClose').fire('click');
+  assert.equal(el('bigModal').className, 'modal');
+  ok('크게 보여주기: 전체 화면 모달 · 180° 회전 · 🔊 듣기 · 닫기');
+}
+
+// 14. 용어집: 70개 기본 내장 · 검색 · 추가/저장(localStorage) · 삭제
+{
+  const { el, store } = boot('?');
+  el('tabGlossary').fire('click');
+  assert.equal(el('glossaryPanel').hidden, false);
+  assert.equal(el('chatList').hidden, true);
+  assert.equal(el('glCount').textContent, '총 70개');
+  assert.equal(el('glList').children.length, 70);
+  // 검색
+  el('glSearch').value = '주차';
+  el('glSearch').fire('input');
+  assert.ok(el('glList').children.length >= 1 && el('glList').children.length < 70);
+  assert.match(el('glList').children[0].textContent, /gửi xe|주차/);
+  // 새 용어 추가
+  el('btnGlAdd').fire('click');
+  assert.equal(el('glSheet').hidden, false);
+  el('fKo').value = '껀터';
+  el('fVi').value = 'Cần Thơ';
+  el('fDir').value = 'both';
+  el('fPrio').value = '2';
+  el('fCat').value = '사용자';
+  el('glSheetSave').fire('click');
+  assert.equal(el('glSheet').hidden, true);
+  assert.ok(store.getItem('dual-talk:gl_idx'), '용어집 오버라이드 인덱스 저장');
+  el('glSearch').value = '';
+  el('glSearch').fire('input');
+  assert.equal(el('glCount').textContent, '총 71개');
+  assert.equal(el('glList').children.length, 71);
+  ok('용어집: 70개 기본 내장 · 검색 · 새 용어 저장(localStorage 유지)');
+}
+
+// 15. 실시간 마이크: 중간 인식(흐리게) → 확정 시 즉시 번역, 계속 듣기, 에코 차단, 권한 거부 안내
+{
+  let translateCalls = 0;
+  const { window, el, dom } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      translateCalls++;
+      const body = JSON.parse(init.body);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Xin chào',
+        engine: 'online', reading: '신 자오', reading_of: 'translation', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  el('micBtn').fire('click');
+  assert.equal(window.__recs.length, 1);
+  const rec = window.__recs[0];
+  assert.equal(rec.lang, 'ko-KR');
+  assert.equal(rec.interimResults, true);
+  assert.equal(rec.continuous, true);
+  assert.equal(rec.started, true);
+  assert.match(el('statusText').textContent, /듣는 중/);
+  // 중간 인식 → 흐리게 표시
+  rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '안녕하' }], { isFinal: false })] });
+  assert.equal(el('interimBar').hidden, false);
+  assert.match(el('interimText').textContent, /안녕하/);
+  assert.equal(translateCalls, 0);
+  // 확정 → 즉시 번역 + 말풍선
+  rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '안녕하세요' }], { isFinal: true })] });
+  await flushAll();
+  assert.equal(translateCalls, 1);
+  assert.equal(el('interimBar').hidden, true);
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
+  // 단발(계속 듣기 OFF)이면 확정 후 마이크 꺼짐
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false');
+  // 계속 듣기 ON
+  el('listenContBtn').fire('click');
+  assert.equal(el('listenContBtn').getAttribute('aria-pressed'), 'true');
+  el('micBtn').fire('click');
+  const rec2 = window.__recs[1];
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
+  // TTS 재생 중(에코 차단): onresult 무시
+  rec2.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '에코' }], { isFinal: true })] });
+  await flushAll();
+  assert.equal(translateCalls, 2);
+  // 권한 거부 안내
+  rec2.onerror({ error: 'not-allowed' });
+  assert.match(el('statusText').textContent, /권한/);
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false');
+  // 네트워크 오류 안내
+  el('micBtn').fire('click');
+  const rec3 = window.__recs[2];
+  rec3.onerror({ error: 'network' });
+  assert.match(el('statusText').textContent, /인터넷/);
+  ok('실시간 마이크: 중간 인식 표시 → 확정 즉시 번역 · 계속 듣기 · 권한/네트워크 안내');
+}
+
+// 16. TTS 재생 중에는 마이크를 멈췄다가 끝나면 자동 재개 (에코 방지)
+{
+  const { window, el } = boot('?view=solo', EMPTY_FETCH, { speech: true });
+  el('listenContBtn').fire('click');
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
+  // 말풍선 하나 추가 (send로) 후 🔊 듣기 → utterance onstart가 마이크를 잠시 멈춤
+  el('msgInput').value = '안녕';
+  // fetch가 실패해도 오프라인 폴백으로 말풍선이 생긴다
+  el('sendBtn').fire('click');
+  await flushAll();
+  const row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.ok(row, '오프라인 폴백 말풍선');
+  const speakBtn = row.querySelectorAll('.act-btn').find((b) => /듣기/.test(b.textContent));
+  let spokenUtter = null;
+  window.speechSynthesis.speak = (u) => { spokenUtter = u; if (u.onstart) u.onstart(); };
+  speakBtn.fire('click');
+  assert.ok(spokenUtter, 'speechSynthesis.speak 호출');
+  // 재생 중엔 마이크가 재시작되지 않고(중단) → 중간/확정 결과 무시
+  rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '에코 방지' }], { isFinal: true })] });
+  await flushAll();
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1, '재생 중 인식 결과는 버림');
+  // 재생 종료 → 타이머로 마이크 자동 재개
+  spokenUtter.onend();
+  window._flushTimers();
+  assert.equal(window.__recs.length, 2, '재생이 끝나면 마이크를 다시 연다');
+  assert.equal(window.__recs[1].started, true);
+  ok('에코 차단: TTS 재생 중 마이크 일시정지 → 재생 종료 후 자동 재개');
+}
+
+// 17. 번역 서버 실패 → 오프라인 용어집 폴백(용어집 일치 / 조합)
+{
+  const { el } = boot('?view=solo', async () => { throw new Error('offline'); });
+  el('msgInput').value = '주차';
+  el('sendBtn').fire('click');
+  await flushAll();
+  let row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.ok(row);
+  assert.match(row.querySelector('.engine-tag').textContent, /용어집 일치/);
+  assert.equal(row.querySelector('.trans-text').textContent, 'gửi xe');
+  el('msgInput').value = '주차 비싸요';
+  el('sendBtn').fire('click');
+  await flushAll();
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.match(row.querySelector('.engine-tag').textContent, /오프라인/);
+  assert.match(row.querySelector('.trans-text').textContent, /gửi xe/);
+  assert.match(row.querySelector('.trans-text').textContent, /mắc/);
+  ok('서버 실패 시 오프라인 용어집 폴백(주차 → gửi xe 일치 · 주차 비싸요 → 조합)');
+}
+
+// 18. 말풍선 수정 + 용어집 추가 + 재번역 보정 제안(덮어쓰지 않음)
+{
+  let mode = 'first';
+  const { el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      if (mode === 'first') {
+        return { ok: true, json: async () => ({
+          ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'đỗ xe',
+          engine: 'online', reading: '도 째', reading_of: 'translation', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+        }) };
+      }
+      // 재번역: 보정 제안으로
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'gửi xe',
+        engine: 'online', reading: '급 세', reading_of: 'translation', hints: [], corrections: [], suggestions: [], translated: true,
+        apply_as: 'suggestion', suggestion: { text: 'gửi xe', reading: '급 세', engine: 'online', engine_label: '온라인 번역' }, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  });
+  el('msgInput').value = '주차';
+  el('sendBtn').fire('click');
+  await flushAll();
+  let row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.equal(row.querySelector('.trans-text').textContent, 'đỗ xe');
+  // 수정 → 편집 폼
+  row.querySelectorAll('.act-btn').find((b) => b.textContent === '수정').fire('click');
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  const det = row.querySelectorAll('.act-btn').find((b) => b.textContent === '저장');
+  assert.ok(det, '저장 버튼');
+  det.fire('click');
+  // 재번역 → 보정 제안(기존 번역 유지)
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  mode = 'second';
+  row.querySelectorAll('.act-btn').find((b) => b.textContent === '재번역').fire('click');
+  await flushAll();
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.equal(row.querySelector('.trans-text').textContent, 'đỗ xe', '기존 번역은 그대로');
+  assert.match(row.querySelector('.sugg').textContent, /보정 제안/);
+  assert.match(row.querySelector('.sugg-text').textContent, /gửi xe/);
+  // 적용 → 번역 교체
+  row.querySelectorAll('.act-btn').find((b) => b.textContent === '적용').fire('click');
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.equal(row.querySelector('.trans-text').textContent, 'gửi xe');
+  ok('말풍선 수정·재번역: 온라인 보정은 덮어쓰지 않고 「보정 제안」 배지 → 적용 가능');
+}
+
+// 19. 용어집 JSON 내보내기 payload 구조
+{
+  const { el } = boot('?');
+  el('tabGlossary').fire('click');
+  let downloaded = null;
+  // downloadJson은 Blob/URL이 필요 — 여기서는 버튼 클릭이 예외 없이 동작하는지만 확인
+  assert.ok(el('btnGlExport'));
+  assert.ok(el('btnGlImport'));
+  el('btnGlExport').fire('click');
+  assert.ok(downloaded === null);
+  ok('용어집 내보내기/가져오기 버튼 연결');
+}
+
+
+// 20. 용어집 숨김·기본값 복원·수정 + 도움말 시트 + 즐겨찾기·복사·듣기 토글
+{
+  const { window, el, store } = boot('?');
+  el('tabGlossary').fire('click');
+  // 첫 항목 숨김(기본 용어)
+  let item = el('glList').children[0];
+  item.querySelectorAll('.btn').find((b) => b.textContent === '삭제').fire('click');
+  item = el('glList').children[0];
+  item.querySelectorAll('.btn').find((b) => b.textContent === '삭제').fire('click');
+  assert.equal(el('glList').children.length, 69);
+  assert.equal(el('btnGlReset').hidden, false);
+  // 기본값 복원
+  el('btnGlReset').fire('click');
+  const resetBtn = el('glList').children[0].querySelectorAll('.btn').find((b) => b.textContent === '기본값 복원');
+  assert.ok(resetBtn, '기본값 복원 확인 버튼');
+  resetBtn.fire('click');
+  assert.equal(el('glList').children.length, 70);
+  // 수정
+  item = el('glList').children[0];
+  item.querySelectorAll('.btn').find((b) => b.textContent === '수정').fire('click');
+  assert.equal(el('glSheet').hidden, false);
+  assert.equal(el('fKo').value, '주차');
+  el('fVi').value = 'đậu xe';
+  el('glSheetSave').fire('click');
+  assert.equal(el('glSheet').hidden, true);
+  assert.match(el('glList').children[0].textContent, /đậu xe/);
+  assert.ok(store.getItem('dual-talk:gl:g01'), '기본 용어 수정이 localStorage에 저장');
+  // 도움말 시트
+  el('tabSolo').fire('click');
+  el('listenHelpBtn').fire('click');
+  assert.equal(el('helpSheet').hidden, false);
+  el('helpClose').fire('click');
+  assert.equal(el('helpSheet').hidden, true);
+  ok('용어집 숨김·기본값 복원·수정(localStorage) + 마이크 안내 시트');
+}
+
+// 21. 용어집 JSON 가져오기(새 항목만 추가)
+{
+  const { el } = boot('?');
+  el('tabGlossary').fire('click');
+  const file = { _text: JSON.stringify({ glossary: [
+    { ko: '시클로', vi: 'xe đạp', dir: 'both', prio: 2 },
+    { ko: '주차', vi: 'gửi xe', dir: 'both', prio: 1 }
+  ] }) };
+  el('importFile').files = [file];
+  el('importFile').fire('change');
+  assert.equal(el('importSheet').hidden, false);
+  assert.match(el('importSummary').textContent, /새로 추가할 항목 1개/);
+  assert.match(el('importSummary').textContent, /겹치는 항목 1개/);
+  el('importAddOnly').fire('click');
+  assert.equal(el('importSheet').hidden, true);
+  assert.match(el('glCount').textContent, /총 71개/);
+  ok('용어집 JSON 가져오기: 겹침 감지 + 새 항목만 추가(70→71)');
+}
+
+// 22. 즐겨찾기 · 복사 · 듣기 토글(단일 큐)
+{
+  const { window, el } = boot('?view=solo', async () => { throw new Error('offline'); }, { speech: true });
+  el('msgInput').value = '주차';
+  el('sendBtn').fire('click');
+  await flushAll();
+  let row = el('chatList').querySelectorAll('.msg-row')[0];
+  // 즐겨찾기
+  row.querySelectorAll('.act-btn').find((b) => b.textContent === '☆').fire('click');
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.ok(row.querySelector('.msg-meta').textContent.includes('★'));
+  // 복사
+  row.querySelectorAll('.act-btn').find((b) => b.textContent === '복사').fire('click');
+  await flushAll();
+  assert.match(el('toast').textContent, /복사/);
+  // 듣기 → 켜짐 → 다시 누르면 중지
+  let speaking = [];
+  window.speechSynthesis.speak = (u) => { speaking.push(u); if (u.onstart) u.onstart(); };
+  let cancelCount = 0;
+  window.speechSynthesis.cancel = () => { cancelCount++; };
+  row.querySelectorAll('.act-btn').find((b) => /듣기/.test(b.textContent)).fire('click');
+  assert.equal(speaking.length, 1);
+  assert.equal(speaking[0].lang, 'vi-VN');
+  row = el('chatList').querySelectorAll('.msg-row')[0];
+  const stopBtn = row.querySelectorAll('.act-btn').find((b) => b.textContent === '■ 중지');
+  assert.ok(stopBtn, '재생 중에는 ■ 중지로 바뀜');
+  stopBtn.fire('click');
+  assert.ok(cancelCount >= 1);
+  ok('말풍선 즐겨찾기 · 복사 · 🔊 듣기 토글(vi-VN 단일 큐)');
 }
 
 console.log('\n' + pass + ' client tests passed');

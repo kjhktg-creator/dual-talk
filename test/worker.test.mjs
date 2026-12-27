@@ -235,4 +235,185 @@ function ok(name) { passed++; console.log('PASS  ' + name); }
   ok('AI 바인딩 없이도 MyMemory 폴백으로 번역');
 }
 
+// ── 업그레이드(2.0.0) 기능 테스트 ────────────────────────────────────────
+
+function gtxJson(text) {
+  return JSON.stringify([[[text, 'src', null, null, 10]], null, 'ko']);
+}
+
+// 15. GET / → 새 UI 요소(마이크·계속 듣기·추천답변·크게 보여주기·용어집) + 기본 용어집 70개 주입 + 버전 헤더
+{
+  const { res, text } = await call('/');
+  assert.equal(res.headers.get('x-dual-talk-version'), '2.0.0');
+  for (const marker of ['id="tabSolo"', 'id="tabRoom"', 'id="tabGlossary"', 'id="listenContBtn"', 'id="micLangSel"',
+    'id="modeAuto"', 'id="modeKoVi"', 'id="modeViKo"', 'id="replyChips"', 'id="bigRotate"', 'id="bigSpeak"',
+    'id="interimBar"', 'id="jumpNew"', 'id="glossaryPanel"', 'id="glList"', 'id="btnGlExport"', 'id="btnGlImport"',
+    'var EMBEDDED_GLOSSARY = [', 'manifest.webmanifest', 'viewport-fit=cover', 'env(safe-area-inset-bottom)']) {
+    assert.ok(text.includes(marker), 'HTML missing ' + marker);
+  }
+  assert.ok(!text.includes('/*__GLOSSARY_JSON__*/'), 'placeholder replaced');
+  const m = text.match(/var EMBEDDED_GLOSSARY = (\[.*?\]);\n/);
+  assert.ok(m, 'glossary injected');
+  assert.equal(JSON.parse(m[1]).length, 70);
+  ok('GET / → 새 UI 요소 + 기본 용어집 70개 주입 + 버전 헤더');
+}
+
+// 16. /api/health · manifest · icon
+{
+  const h = await call('/api/health');
+  assert.equal(h.body.ok, true);
+  assert.equal(h.body.version, '2.0.0');
+  assert.equal(h.body.glossary_count, 70);
+  const mf = await call('/manifest.webmanifest');
+  assert.match(mf.res.headers.get('content-type'), /manifest\+json/);
+  assert.equal(JSON.parse(mf.text).display, 'standalone');
+  const ic = await call('/icon.svg');
+  assert.match(ic.res.headers.get('content-type'), /image\/svg\+xml/);
+  ok('/api/health · /manifest.webmanifest · /icon.svg');
+}
+
+// 17. POST /api/translate (한→베): 온라인 번역 + 남부 표시 교정(nghìn→ngàn) + 독음 + 힌트 + 추천답변
+{
+  const realFetch = globalThis.fetch;
+  let calls = [];
+  globalThis.fetch = async (url) => {
+    calls.push(String(url));
+    if (String(url).includes('translate.googleapis.com')) {
+      return new Response(gtxJson('Gửi xe ở đây bao nhiêu nghìn?'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected ' + url);
+  };
+  const r = await post('/api/translate', { text: '주차 여기 얼마예요?', mode: 'ko2vi', glossary: null });
+  globalThis.fetch = realFetch;
+  assert.equal(r.res.status, 200);
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.src_lang, 'ko');
+  assert.equal(r.body.dst_lang, 'vi');
+  assert.equal(r.body.engine, 'online');
+  assert.equal(r.body.translated, true);
+  assert.equal(r.body.translation, 'Gửi xe ở đây bao nhiêu ngàn?');
+  assert.deepEqual(r.body.corrections.map((c) => c.from + '>' + c.to), ['nghìn>ngàn']);
+  assert.ok(r.body.reading && r.body.reading_of === 'translation');
+  assert.equal(r.body.reading_label, '읽기 보조');
+  assert.ok(r.body.hints.some((h) => h.term === '주차' && h.prefer === 'gửi xe'));
+  assert.equal(r.body.suggestions.length, 3);
+  assert.equal(r.body.apply_as, 'replace');
+  assert.equal(calls.length, 1);
+  ok('POST /api/translate 한→베: 온라인 + 표시 교정 + 독음 + 힌트 + 추천답변 3개');
+}
+
+// 18. POST /api/translate: 용어집 완전 일치 → 번역 호출 없이 즉시(engine glossary)
+{
+  const realFetch = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = async () => { called++; throw new Error('should not be called'); };
+  const r = await post('/api/translate', { text: '주차', mode: 'ko2vi' });
+  globalThis.fetch = realFetch;
+  assert.equal(r.body.engine, 'glossary');
+  assert.equal(r.body.translation, 'gửi xe');
+  assert.equal(r.body.translated, true);
+  assert.equal(called, 0);
+  assert.ok(r.body.reading);
+  assert.equal(r.body.hints[0].term, '주차');
+  ok('POST /api/translate: 용어집 완전 일치(주차→gửi xe) · 번역 호출 0회');
+}
+
+// 19. POST /api/translate (자동 감지, 베→한): 독음은 베트남어 원문 기준
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('translate.googleapis.com')) {
+      return new Response(gtxJson('안녕하세요'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected');
+  };
+  const r = await post('/api/translate', { text: 'Xin chào', mode: 'auto' });
+  globalThis.fetch = realFetch;
+  assert.equal(r.body.src_lang, 'vi');
+  assert.equal(r.body.dst_lang, 'ko');
+  assert.equal(r.body.translation, '안녕하세요');
+  assert.equal(r.body.reading_of, 'source');
+  assert.equal(r.body.reading, '신 자오');
+  ok('POST /api/translate 자동 감지 베→한 + 원문 기준 읽기 보조(신 자오)');
+}
+
+// 20. POST /api/translate: 번역 경로 전부 실패 → 오프라인 용어집 조합 · prev_engine offline → 보정 제안
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('blocked', { status: 503 });
+  const r = await post('/api/translate', { text: '주차 비싸요', mode: 'ko2vi' });
+  assert.equal(r.body.engine, 'offline');
+  assert.equal(r.body.translated, false);
+  assert.match(r.body.translation, /gửi xe/);
+  assert.match(r.body.translation, /mắc/);
+  assert.match(r.body.note, /오프라인 용어집 조합/);
+  // 오프라인으로 저장된 말풍선을 나중에 온라인으로 다시 번역하면 덮어쓰지 않고 '보정 제안'
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('translate.googleapis.com')) {
+      return new Response(gtxJson('Chỗ đỗ xe đắt quá'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected');
+  };
+  const r2 = await post('/api/translate', { text: '주차 비싸요', mode: 'ko2vi', prev_engine: 'offline' });
+  globalThis.fetch = realFetch;
+  assert.equal(r2.body.engine, 'online');
+  assert.equal(r2.body.apply_as, 'suggestion');
+  assert.equal(r2.body.suggestion.text, 'Chỗ gửi xe mắc quá');
+  assert.equal(r2.body.translation, 'Chỗ gửi xe mắc quá');
+  assert.deepEqual(r2.body.corrections.map((c) => c.from + '>' + c.to).sort(), ['đắt>mắc', 'đỗ xe>gửi xe'].sort());
+  ok('오프라인 폴백(용어집 조합) + 온라인 보정은 apply_as=suggestion(보정 제안)');
+}
+
+// 21. POST /api/translate: 빈 문장 400 · GET 405 · 잘못된 JSON 400
+{
+  const r1 = await post('/api/translate', { text: '   ' });
+  assert.equal(r1.res.status, 400);
+  assert.equal(r1.body.error, 'empty_text');
+  const r2 = await call('/api/translate');
+  assert.equal(r2.res.status, 405);
+  ok('/api/translate 입력 검증(빈 문장 400 · GET 405)');
+}
+
+// 22. POST /api/send: 사용자 용어집을 그대로 존중(기본 용어집으로 되살리지 않음) + 독음·힌트·추천답변 저장
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('translate.googleapis.com')) {
+      return new Response(gtxJson('Tôi muốn đi xe ôm và đỗ xe'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected');
+  };
+  const custom = [{ id: 'c1', cat: '사용자', ko: '택시', vi: 'taxi', dir: 'both', prio: 1, avoid: 'xe ôm', note: '' }];
+  const r = await post('/api/send?room=GLST01', { text: '택시 타고 싶어요', srcLang: 'ko', dstLang: 'vi', senderId: 'u1', glossary: custom });
+  globalThis.fetch = realFetch;
+  assert.equal(r.body.ok, true);
+  assert.equal(r.body.message.transText, 'Tôi muốn đi taxi và đỗ xe');
+  assert.deepEqual(r.body.message.corrections.map((c) => c.from + '>' + c.to), ['xe ôm>taxi']);
+  assert.ok(r.body.message.reading);
+  assert.ok(Array.isArray(r.body.message.suggestions));
+  assert.ok(r.body.message.suggestions.length === 3);
+  const g = await call('/api/messages?room=GLST01&since=0');
+  assert.equal(g.body.messages[0].reading, r.body.message.reading);
+  ok('POST /api/send: 보낸 사람의 용어집만 적용(기본 용어집 되살리지 않음) + 독음·추천답변 저장');
+}
+
+// 23. POST /api/update: 말풍선 수정·즐겨찾기·보정 제안 반영 + 없는 id 404
+{
+  const s = await post('/api/send?room=UPD001', { text: '안녕', srcLang: 'ko', dstLang: 'ko', senderId: 'u1' });
+  const id = s.body.message.id;
+  const u = await post('/api/update?room=UPD001', { id, patch: { transText: '수정된 번역', fav: true, suggestion: { text: '제안 번역', reading: '제 안', engine: 'online', engineLabel: '온라인 번역' } } });
+  assert.equal(u.res.status, 200);
+  assert.equal(u.body.ok, true);
+  assert.equal(u.body.message.transText, '수정된 번역');
+  assert.equal(u.body.message.fav, true);
+  assert.equal(u.body.message.suggestion.text, '제안 번역');
+  const g = await call('/api/messages?room=UPD001&since=0');
+  assert.equal(g.body.messages[0].transText, '수정된 번역');
+  assert.equal(g.body.messages[0].fav, true);
+  const miss = await post('/api/update?room=UPD001', { id: 999, patch: { fav: true } });
+  assert.equal(miss.res.status, 404);
+  assert.equal(miss.body.error, 'not_found');
+  ok('POST /api/update: 수정·즐겨찾기·보정 제안 저장 + 없는 id 404');
+}
+
 console.log('\n' + passed + ' tests passed');
