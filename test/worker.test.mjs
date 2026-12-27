@@ -416,4 +416,22 @@ function gtxJson(text) {
   ok('POST /api/update: 수정·즐겨찾기·보정 제안 저장 + 없는 id 404');
 }
 
+
+// 24. 표시 교정: 쉼표로 둔 여러 북부 표기 변형(예: bãi đậu xe→gửi xe, điều hòa→máy lạnh)
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('translate.googleapis.com')) {
+      return new Response(gtxJson('Bãi đậu xe ở đây đắt quá, phòng có máy điều hòa không?'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected');
+  };
+  const r = await post('/api/translate', { text: '주차 여기 비싸요, 방에 에어컨 있어요?', mode: 'ko2vi' });
+  globalThis.fetch = realFetch;
+  assert.equal(r.body.translation, 'Gửi xe ở đây mắc quá, phòng có máy lạnh không?');
+  assert.deepEqual(r.body.corrections.map((c) => c.from + '>' + c.to),
+    ['bãi đậu xe>gửi xe', 'đắt>mắc', 'máy điều hòa>máy lạnh']);
+  ok('표시 교정: bãi đậu xe→gửi xe · đắt→mắc · máy điều hòa→máy lạnh');
+}
+
 console.log('\n' + passed + ' tests passed');

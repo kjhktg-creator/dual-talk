@@ -312,7 +312,15 @@ function replaceViPhrase(text, oldPhrase, newPhrase) {
   }
   var re = new RegExp('(^|[^A-Za-z\\u00C0-\\u1EF9])' + escapeRe(oldPhrase) + '(?=[^A-Za-z\\u00C0-\\u1EF9]|$)', 'gi');
   var count = 0;
-  var out = String(text).replace(re, function (m, p1) { count++; return p1 + newPhrase; });
+  var out = String(text).replace(re, function (m, p1) {
+    count++;
+    var rep = newPhrase;
+    // 문장 맨 앞에서 바뀌면 첫 글자를 대문자로(예: "Bãi đậu xe…" → "Gửi xe…")
+    if (p1 === '' && m && m.charAt(0) === m.charAt(0).toUpperCase() && m.charAt(0) !== m.charAt(0).toLowerCase()) {
+      rep = rep.charAt(0).toUpperCase() + rep.slice(1);
+    }
+    return p1 + rep;
+  });
   return { text: out, count: count };
 }
 
@@ -366,24 +374,31 @@ export function glossaryPostCorrect(translation, src, dst, glossary) {
   for (var i = 0; i < sorted.length; i++) {
     var g = sorted[i];
     if (!allowsDir(g, src)) continue;
-    var avoid = String(g.avoid || '').replace(/^\s+|\s+$/g, '');
-    if (!avoid) continue;
+    // avoid는 쉼표로 여러 표기를 둘 수 있다(예: "đỗ xe, bãi đậu xe, đậu xe") — 긴 표기부터 바꾼다
+    var avoids = String(g.avoid || '').split(',').map(function (x) { return x.replace(/^\s+|\s+$/g, ''); })
+      .filter(function (x) { return !!x; })
+      .sort(function (a, b) { return b.length - a.length; });
+    if (!avoids.length) continue;
     var prefer = (dst === 'vi') ? g.vi : g.ko;
     if (!prefer) continue;
     if (dst === 'vi') {
       var pn = normMatch(prefer);
-      if (pn && hasViPhrase(normMatch(out), pn)) continue;
-      var r = replaceViPhrase(out, avoid, prefer);
-      if (r.count) {
-        out = r.text;
-        corrections.push({ from: avoid, to: prefer, id: g.id });
+      for (var a = 0; a < avoids.length; a++) {
+        if (pn && hasViPhrase(normMatch(out), pn)) break;
+        var r = replaceViPhrase(out, avoids[a], prefer);
+        if (r.count) {
+          out = r.text;
+          corrections.push({ from: avoids[a], to: prefer, id: g.id });
+        }
       }
     } else {
       var preferKo = String(prefer).split('(')[0].replace(/^\s+|\s+$/g, '') || String(prefer);
       if (preferKo && out.indexOf(preferKo) >= 0) continue;
-      if (avoid && out.indexOf(avoid) >= 0) {
-        out = out.split(avoid).join(preferKo);
-        corrections.push({ from: avoid, to: preferKo, id: g.id });
+      for (var k = 0; k < avoids.length; k++) {
+        if (out.indexOf(avoids[k]) >= 0) {
+          out = out.split(avoids[k]).join(preferKo);
+          corrections.push({ from: avoids[k], to: preferKo, id: g.id });
+        }
       }
     }
   }

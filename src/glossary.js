@@ -1,11 +1,11 @@
 // dual-talk — 남부 베트남어 기본 용어집 70개 (ate-pocket-pickle과 같은 내용)
 // 편집·삭제는 브라우저 localStorage에 항목별로 저장된다(이 기본값은 덮어쓰지 않음).
 export const DEFAULT_GLOSSARY = [
-  {"id": "g01", "cat": "락자 생활", "ko": "주차", "vi": "gửi xe", "dir": "both", "prio": 1, "avoid": "đỗ xe", "note": "남부에서 주차는 đỗ xe보다 gửi xe를 씀"},
+  {"id": "g01", "cat": "락자 생활", "ko": "주차", "vi": "gửi xe", "dir": "both", "prio": 1, "avoid": "đỗ xe, bãi đậu xe, bãi đỗ xe, đậu xe", "note": "남부에서 주차는 đỗ xe보다 gửi xe를 씀"},
   {"id": "g02", "cat": "락자 생활", "ko": "천(1,000동)", "vi": "ngàn", "dir": "both", "prio": 2, "avoid": "nghìn", "note": "남부는 nghìn 대신 ngàn (5만 동 = năm mươi ngàn)"},
   {"id": "g03", "cat": "락자 생활", "ko": "비싸요", "vi": "mắc", "dir": "both", "prio": 1, "avoid": "đắt", "note": "남부는 đắt 대신 mắc"},
   {"id": "g04", "cat": "락자 생활", "ko": "사진", "vi": "hình", "dir": "both", "prio": 2, "avoid": "ảnh", "note": "남부는 ảnh 대신 hình"},
-  {"id": "g05", "cat": "락자 생활", "ko": "에어컨", "vi": "máy lạnh", "dir": "both", "prio": 1, "avoid": "", "note": "남부에서 에어컨은 máy lạnh"},
+  {"id": "g05", "cat": "락자 생활", "ko": "에어컨", "vi": "máy lạnh", "dir": "both", "prio": 1, "avoid": "máy điều hòa, điều hòa, điều hoà", "note": "남부에서 에어컨은 máy lạnh"},
   {"id": "g06", "cat": "락자 생활", "ko": "약국", "vi": "nhà thuốc", "dir": "both", "prio": 2, "avoid": "", "note": ""},
   {"id": "g07", "cat": "락자 생활", "ko": "시장", "vi": "chợ", "dir": "both", "prio": 2, "avoid": "", "note": ""},
   {"id": "g08", "cat": "락자 생활", "ko": "은행", "vi": "ngân hàng", "dir": "both", "prio": 2, "avoid": "", "note": ""},
