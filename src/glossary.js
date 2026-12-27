@@ -5,7 +5,7 @@ export const DEFAULT_GLOSSARY = [
   {"id": "g02", "cat": "락자 생활", "ko": "천(1,000동)", "vi": "ngàn", "dir": "both", "prio": 2, "avoid": "nghìn", "note": "남부는 nghìn 대신 ngàn (5만 동 = năm mươi ngàn)"},
   {"id": "g03", "cat": "락자 생활", "ko": "비싸요", "vi": "mắc", "dir": "both", "prio": 1, "avoid": "đắt", "note": "남부는 đắt 대신 mắc"},
   {"id": "g04", "cat": "락자 생활", "ko": "사진", "vi": "hình", "dir": "both", "prio": 2, "avoid": "ảnh", "note": "남부는 ảnh 대신 hình"},
-  {"id": "g05", "cat": "락자 생활", "ko": "에어컨", "vi": "máy lạnh", "dir": "both", "prio": 1, "avoid": "máy điều hòa, điều hòa, điều hoà", "note": "남부에서 에어컨은 máy lạnh"},
+  {"id": "g05", "cat": "락자 생활", "ko": "에어컨", "vi": "máy lạnh", "dir": "both", "prio": 1, "avoid": "máy điều hòa không khí, điều hòa không khí, điều hoà không khí, máy điều hòa, điều hòa, điều hoà", "note": "남부에서 에어컨은 máy lạnh"},
   {"id": "g06", "cat": "락자 생활", "ko": "약국", "vi": "nhà thuốc", "dir": "both", "prio": 2, "avoid": "", "note": ""},
   {"id": "g07", "cat": "락자 생활", "ko": "시장", "vi": "chợ", "dir": "both", "prio": 2, "avoid": "", "note": ""},
   {"id": "g08", "cat": "락자 생활", "ko": "은행", "vi": "ngân hàng", "dir": "both", "prio": 2, "avoid": "", "note": ""},
