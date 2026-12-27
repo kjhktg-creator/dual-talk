@@ -235,7 +235,7 @@ function ok(name) { passed++; console.log('PASS  ' + name); }
   ok('AI 바인딩 없이도 MyMemory 폴백으로 번역');
 }
 
-// ── 업그레이드(2.0.0·2.1.0) 기능 테스트 ────────────────────────────────────────
+// ── 업그레이드(2.0.0·2.1.0·2.1.1) 기능 테스트 ────────────────────────────────────────
 
 function gtxJson(text) {
   return JSON.stringify([[[text, 'src', null, null, 10]], null, 'ko']);
@@ -244,7 +244,7 @@ function gtxJson(text) {
 // 15. GET / → 새 UI 요소(마이크·계속 듣기·추천답변·크게 보여주기·용어집) + 기본 용어집 70개 주입 + 버전 헤더
 {
   const { res, text } = await call('/');
-  assert.equal(res.headers.get('x-dual-talk-version'), '2.1.0');
+  assert.equal(res.headers.get('x-dual-talk-version'), '2.1.1');
   for (const marker of ['id="tabSolo"', 'id="tabRoom"', 'id="tabGlossary"', 'id="listenContBtn"', 'id="micLangSel"',
     'id="modeAuto"', 'id="modeKoVi"', 'id="modeViKo"', 'id="replyChips"', 'id="bigRotate"', 'id="bigSpeak"',
     'id="interimBar"', 'id="jumpNew"', 'id="glossaryPanel"', 'id="glList"', 'id="btnGlExport"', 'id="btnGlImport"',
@@ -262,7 +262,7 @@ function gtxJson(text) {
 {
   const h = await call('/api/health');
   assert.equal(h.body.ok, true);
-  assert.equal(h.body.version, '2.1.0');
+  assert.equal(h.body.version, '2.1.1');
   assert.equal(h.body.glossary_count, 70);
   const mf = await call('/manifest.webmanifest');
   assert.match(mf.res.headers.get('content-type'), /manifest\+json/);

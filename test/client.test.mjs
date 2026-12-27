@@ -175,7 +175,15 @@ function boot(search, fetchImpl, opts = {}) {
   const ctx = vm.createContext(window);
   ctx.fetch = fetchImpl || EMPTY_FETCH;
   window.fetch = ctx.fetch;
-  vm.runInContext(scriptMatch[1], ctx);
+  // 테스트 전용: 내부 함수·상태를 window.__test로 꺼내 본다(서빙 코드는 그대로)
+  let code = scriptMatch[1];
+  if (opts.hooks) {
+    const idx = code.lastIndexOf('})();');
+    assert.ok(idx >= 0, 'IIFE end not found');
+    code = code.slice(0, idx) + 'window.__test = { mergeSpeechChunk: mergeSpeechChunk, speechPendingText: speechPendingText, state: state };' + String.fromCharCode(10) + code.slice(idx);
+    assert.ok(code.includes('window.__test'), 'test hook injected');
+  }
+  vm.runInContext(code, ctx);
   return { window, document, el: (id) => document.getElementById(id), store: dom.store, dom };
 }
 
@@ -947,6 +955,159 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
   assert.equal(el('chatList').querySelectorAll('.msg-row').length, 2);
   ok('계속 듣기: 1.8초 침묵마다 문장 전송 후 마이크 유지·다음 문장 계속 인식');
+}
+
+// 27. Android Chrome 누적 isFinal 버그 재현: results[i]가 "땀을" → "땀을 많이" → … 로 점점 길어져도 최종 원문은 정확히 한 문장 1회
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Mồ hôi nhiều',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  const stages = ['땀을', '땀을 많이', '땀을 많이 흘려서', '땀을 많이 흘려서 양치하고', '땀을 많이 흘려서 양치하고 샤워하러', '땀을 많이 흘려서 양치하고 샤워하러 갑니다'];
+  const fin = (t) => Object.assign([{ transcript: t }], { isFinal: true });
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  // Android Chrome은 results[0], results[1], … 를 각각 isFinal:true로, 앞말을 누적한 문자열로 연달아 보낸다
+  for (let i = 0; i < stages.length; i++) {
+    const results = stages.slice(0, i + 1).map(fin);
+    rec.onresult({ resultIndex: i, results });
+    assert.equal(el('interimText').textContent, '듣는 중: ' + stages[i], '누적 조각이 중첩되지 않고 정확히 표시: ' + stages[i]);
+  }
+  assert.equal(sent.length, 0, '바로 보내지 않고 침묵을 기다린다');
+  window._advance(2200);
+  await flushAll();
+  assert.equal(sent.length, 1, '한 번만 번역');
+  assert.equal(sent[0], '땀을 많이 흘려서 양치하고 샤워하러 갑니다');
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false');
+  // 한 이벤트에 누적 결과 6개가 한꺼번에 와도 같은 결과
+  el('micBtn').fire('click');
+  const rec2 = window.__recs[1];
+  rec2.onresult({ resultIndex: 0, results: stages.map(fin) });
+  assert.equal(el('interimText').textContent, '듣는 중: 땀을 많이 흘려서 양치하고 샤워하러 갑니다');
+  window._advance(2200);
+  await flushAll();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1], '땀을 많이 흘려서 양치하고 샤워하러 갑니다');
+  ok('Android Chrome 누적 isFinal(땀을→땀을 많이→…): 중첩 없이 정확히 한 문장 · 1회 번역');
+}
+
+// 28. 띄어쓰기 변형 누적("양치하고" → "양치 하고 샤워하러")도 중복 없이 병합
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Mồ hôi nhiều',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  const fin = (t) => Object.assign([{ transcript: t }], { isFinal: true });
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  rec.onresult({ resultIndex: 0, results: [fin('땀을 많이 흘려서 양치하고')] });
+  rec.onresult({ resultIndex: 1, results: [fin('땀을 많이 흘려서 양치하고'), fin('땀을 많이 흘려서 양치 하고 샤워하러')] });
+  assert.equal(el('interimText').textContent, '듣는 중: 땀을 많이 흘려서 양치 하고 샤워하러');
+  window._advance(2200);
+  await flushAll();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], '땀을 많이 흘려서 양치 하고 샤워하러');
+  ok('띄어쓰기 변형 누적("양치하고"→"양치 하고 샤워하러")도 중복 없이 병합');
+}
+
+// 29. 서로 다른 두 조각은 기존처럼 공백으로 합쳐 1회 번역
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Hôm nay trời đẹp quá',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  const fin = (t) => Object.assign([{ transcript: t }], { isFinal: true });
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  rec.onresult({ resultIndex: 0, results: [fin('오늘 날씨가 정말 좋네요')] });
+  rec.onresult({ resultIndex: 1, results: [fin('오늘 날씨가 정말 좋네요'), fin('산책하러 갈까요')] });
+  assert.equal(el('interimText').textContent, '듣는 중: 오늘 날씨가 정말 좋네요 산책하러 갈까요');
+  window._advance(2200);
+  await flushAll();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], '오늘 날씨가 정말 좋네요 산책하러 갈까요');
+  ok('서로 다른 두 조각("오늘 날씨가 정말 좋네요" + "산책하러 갈까요")은 공백으로 합쳐 1회 번역');
+}
+
+// 30. finals + 누적 interim 결합: interim이 final을 품은 누적 문자열이어도 중복 없이 표시·수동 전송 / 독립 interim은 공백 결합
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Mồ hôi nhiều',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  const fin = (t) => Object.assign([{ transcript: t }], { isFinal: true });
+  const int = (t) => Object.assign([{ transcript: t }], { isFinal: false });
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  rec.onresult({ resultIndex: 0, results: [fin('땀을 많이 흘려서 양치하고')] });
+  rec.onresult({ resultIndex: 1, results: [fin('땀을 많이 흘려서 양치하고'), int('땀을 많이 흘려서 양치하고 샤워하러 갑니다')] });
+  assert.equal(el('interimText').textContent, '듣는 중: 땀을 많이 흘려서 양치하고 샤워하러 갑니다', '누적 interim이 final을 품어도 중복 없이 표시');
+  // 수동 중지 → 남은 버퍼 즉시 전송(중복 없음)
+  el('micBtn').fire('click');
+  await flushAll();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], '땀을 많이 흘려서 양치하고 샤워하러 갑니다');
+  // 독립 interim(누적 아님)은 기존처럼 공백으로 이어 붙는다
+  el('micBtn').fire('click');
+  const rec2 = window.__recs[1];
+  rec2.onresult({ resultIndex: 0, results: [fin('오늘 날씨가 정말 좋네요')] });
+  rec2.onresult({ resultIndex: 1, results: [fin('오늘 날씨가 정말 좋네요'), int('산책하러 갈까요')] });
+  assert.equal(el('interimText').textContent, '듣는 중: 오늘 날씨가 정말 좋네요 산책하러 갈까요');
+  el('micBtn').fire('click');
+  await flushAll();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1], '오늘 날씨가 정말 좋네요 산책하러 갈까요');
+  ok('finals + 누적 interim: 중복 없이 표시·수동 전송 / 독립 interim은 공백 결합');
+}
+
+// 31. mergeSpeechChunk 단위 동작: 완전 일치·문장부호 무시·축약 중복·겹침 병합·다른 조각 추가
+{
+  const { window } = boot('?view=solo', EMPTY_FETCH, { hooks: true });
+  assert.equal(typeof window.__test.mergeSpeechChunk, 'function', '누적 조각 병합 헬퍼');
+  const M = (chunks, next) => Array.from(window.__test.mergeSpeechChunk(chunks, next));
+  assert.deepEqual(M([], '땀을'), ['땀을']);
+  assert.deepEqual(M(['땀을'], '땀을'), ['땀을'], '완전 일치 건너뛰기');
+  assert.deepEqual(M(['오늘 날씨가 정말 좋네요.'], '오늘 날씨가 정말 좋네요'), ['오늘 날씨가 정말 좋네요.'], '문장 끝 마침표 무시');
+  assert.deepEqual(M(['땀을 많이 흘려서'], '땀을 많이'), ['땀을 많이 흘려서'], '축약·후퇴 중복은 버린다');
+  assert.deepEqual(M(['땀을 많이 흘려서 양치하고 샤워하러'], '땀을 많이 흘려서 양치 하고 샤워하러 갑니다'), ['땀을 많이 흘려서 양치 하고 샤워하러 갑니다'], '공백 무시 접두사 누적은 전체 교체');
+  assert.deepEqual(M(['땀을', '많이 흘려서'], '많이 흘려서 양치하고'), ['땀을', '많이 흘려서 양치하고'], '직전 조각의 누적 확장은 마지막 조각 교체');
+  assert.deepEqual(M(['오늘 날씨가 정말', '좋네요'], '정말 좋네요 산책하러 갈까요'), ['오늘 날씨가 정말', '좋네요', '산책하러 갈까요'], '겹치는 말은 빼고 이어 붙인다');
+  assert.deepEqual(M(['안녕하세요 정말 반갑습니다'], '반갑습니다 오늘은 어땠어요'), ['안녕하세요 정말 반갑습니다', '오늘은 어땠어요'], '충분히 긴 한 단어가 겹치면 그 말은 빼고 이어 붙인다');
+  assert.deepEqual(M(['오늘 날씨가 정말 좋네요'], '정말 추워요'), ['오늘 날씨가 정말 좋네요', '정말 추워요'], '짧은 한 단어 겹침은 새 조각으로 둔다');
+  ok('mergeSpeechChunk 단위: 일치·문장부호 무시·축약·공백 변형·겹침·다른 조각');
 }
 
 console.log('\n' + pass + ' client tests passed');

@@ -1,6 +1,6 @@
 {
   "name": "dual-talk",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "private": true,
   "type": "module",
   "description": "QR 2인 실시간 통역 + 혼자/대면 실시간 마이크 통역(보글형) 웹앱 (Cloudflare Workers + Durable Objects)",

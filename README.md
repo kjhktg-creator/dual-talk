@@ -39,7 +39,7 @@ Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서�
 
 | 기능 | 설명 |
 | --- | --- |
-| 실시간 마이크 듣기 | Web Speech API(`SpeechRecognition`/`webkitSpeechRecognition`). `ko-KR`/`vi-VN` 수동 선택, 확정(final) 조각은 문장 버퍼에 누적 + 중간 인식(interim)과 합쳐 실시간 표시, 마지막 말 뒤 침묵 2.2초(단일 턴)·1.8초(계속 듣기)에 한 문장으로 합쳐 번역, 수동 버튼 중지 시 남은 버퍼 즉시 번역, Android Chrome 조기 `onend`·`no-speech` 재시작 방어·중복 조각 제거, `계속 듣기` 토글, 권한 거부·미지원·네트워크·마이크 없음·언어 미지원 한국어 안내 |
+| 실시간 마이크 듣기 | Web Speech API(`SpeechRecognition`/`webkitSpeechRecognition`). `ko-KR`/`vi-VN` 수동 선택, 확정(final) 조각은 문장 버퍼에 누적 + 중간 인식(interim)과 합쳐 실시간 표시, 마지막 말 뒤 침묵 2.2초(단일 턴)·1.8초(계속 듣기)에 한 문장으로 합쳐 번역, 수동 버튼 중지 시 남은 버퍼 즉시 번역, Android Chrome 조기 `onend`·`no-speech` 재시작 방어·누적 조각 병합(중복 조각 제거, `mergeSpeechChunk`), `계속 듣기` 토글, 권한 거부·미지원·네트워크·마이크 없음·언어 미지원 한국어 안내 |
 | 에코 차단 | `speechSynthesis` 재생 중 마이크 일시정지·인식 결과 무시 → 재생 종료 후 자동 재개. TTS는 단일 큐(이전 발화 취소 설정 가능) |
 | 번역 방향 | 한국어 ↔ 베트남어(남부) 자동 감지 + `자동 / 한→베 / 베→한` 수동 전환 |
 | 최신 말풍선 맨 위 | 새 번역이 맨 위에 쌓임. 아래로 내려 이전 대화를 읽는 중이면 자동 스크롤을 멈추고 `↑ 새 번역 보기` 표시 |
@@ -81,7 +81,7 @@ src/engine.js         서버 번역 엔진: 남부 독음(vietToHangul)·언어 
 src/glossary.js       남부 베트남어 기본 용어집 70개
 src/ui.js             화면 한 장(HTML/CSS/클라이언트 JS) — Worker가 그대로 서빙
 test/worker.test.mjs  서버 로직 테스트 24개
-test/client.test.mjs  화면 로직 테스트 27개 (최소 DOM 구현으로 실행)
+test/client.test.mjs  화면 로직 테스트 32개 (최소 DOM 구현으로 실행)
 scripts/check.py      HTML 추출 + 기본 용어집 주입 + JS 문법 검사 + 필수 요소 점검
 scripts/preview_server.py  wrangler 없이 화면만 확인하는 미리보기 서버(python3 scripts/preview_server.py 8766)
 ```

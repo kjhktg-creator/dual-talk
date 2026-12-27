@@ -407,7 +407,7 @@ export const HTML = `<!doctype html>
 
 /*__GLOSSARY_JSON__*/
 
-var APP_VERSION = "2.1.0";
+var APP_VERSION = "2.1.1";
 
 /* ── 문구 (한국어 기본 · 손님이 QR로 들어오면 베트남어) ── */
 var I18N = {
@@ -1615,11 +1615,100 @@ function updateMicUi() {
 function speechSilenceMs() {
   return state.continueListen ? SPEECH_SILENCE_CONTINUE_MS : SPEECH_SILENCE_SINGLE_MS;
 }
-function speechPendingText() {
-  var text = state.speechFinalChunks.join(" ");
+// 비교용 정규화: 공백 연속 축소 + 앞뒤 공백 제거 + 문장 끝 마침표/쉼표 무시
+function normSpeechChunk(s) {
+  var t = trimText(s).replace(/\\s+/g, " ");
+  t = t.replace(/[\\s.,!?;:。、，！？…]+$/g, "");
+  return trimText(t);
+}
+function stripSpeechSpaces(s) {
+  return String(s == null ? "" : s).replace(/\\s+/g, "");
+}
+/* 누적 음성 인식 조각 병합
+   Android Chrome은 continuous:true에서 지금까지 말한 전체를 점점 길게 results[i] isFinal로 연달아 보낸다.
+   ("땀을" → "땀을 많이" → "땀을 많이 흘려서" → …) 그래서 new가 직전 조각·현재 합본의 누적 확장이면
+   뒤에 이어 붙이지 않고 최신 조각으로 교체하고, 완전 일치·축약(후퇴) 중복이면 버린다.
+   바뀜이 없으면 받은 chunks 배열을 그대로, 바뀌면 새 배열을 돌려준다. */
+function mergeSpeechChunk(chunks, next) {
+  var list = Array.isArray(chunks) ? chunks : [];
+  var nextRaw = trimText(next).replace(/\\s+/g, " ");
+  var normNext = normSpeechChunk(nextRaw);
+  if (!normNext) return list;
+  if (!list.length) return [nextRaw];
+
+  var prev = list[list.length - 1];
+  var joined = list.join(" ");
+  var normPrev = normSpeechChunk(prev);
+  var normJoined = normSpeechChunk(joined);
+
+  // 1) 완전 일치 → 건너뛰기
+  if (normNext === normJoined || normNext === normPrev) return list;
+
+  // 2) 누적 확장(Android Chrome 핵심 버그): new가 현재 합본으로 시작하면 전체를 [new]로, 직전 조각으로 시작하면 마지막만 [new]로 교체
+  if (normNext.length > normJoined.length && normNext.indexOf(normJoined) === 0) return [nextRaw];
+  if (normNext.length > normPrev.length && normNext.indexOf(normPrev) === 0) {
+    var replaced = list.slice();
+    replaced[replaced.length - 1] = nextRaw;
+    return replaced;
+  }
+
+  // 3) 축약·후퇴 중복: 현재 합본/직전 조각이 new로 시작 → 이미 받은 내용
+  if (normJoined.length >= normNext.length && normJoined.indexOf(normNext) === 0) return list;
+  if (normPrev.length >= normNext.length && normPrev.indexOf(normNext) === 0) return list;
+
+  // 4) 공백 무시 접두사 누적("양치하고" vs "양치 하고" 같은 띄어쓰기 차이 방어)
+  var stripNext = stripSpeechSpaces(normNext);
+  var stripPrev = stripSpeechSpaces(normPrev);
+  var stripJoined = stripSpeechSpaces(normJoined);
+  if (stripNext.length > stripJoined.length && stripNext.indexOf(stripJoined) === 0) return [nextRaw];
+  if (stripNext.length > stripPrev.length && stripNext.indexOf(stripPrev) === 0) {
+    var replacedSp = list.slice();
+    replacedSp[replacedSp.length - 1] = nextRaw;
+    return replacedSp;
+  }
+  if (stripJoined.indexOf(stripNext) === 0 || stripPrev.indexOf(stripNext) === 0) return list;
+
+  // 5) 단어 겹침(overlap) 병합: 직전 말 꼬리와 새 조각 머리가 겹치면 겹친 부분을 빼고 이어 붙인다
+  var prevTokens = normJoined.split(" ");
+  var nextTokens = normNext.split(" ");
+  var rawNextTokens = nextRaw.split(" ");
+  if (nextTokens.length <= prevTokens.length) {
+    var isSuffix = true;
+    for (var q = 0; q < nextTokens.length; q++) {
+      if (prevTokens[prevTokens.length - nextTokens.length + q] !== nextTokens[q]) { isSuffix = false; break; }
+    }
+    if (isSuffix) return list; // 이미 말한 꼬리 부분을 되풀이한 축약 중복
+  }
+  var maxOverlap = Math.min(prevTokens.length, nextTokens.length - 1);
+  var overlap = 0;
+  for (var k = maxOverlap; k >= 1; k--) {
+    var match = true;
+    for (var w = 0; w < k; w++) {
+      if (prevTokens[prevTokens.length - k + w] !== nextTokens[w]) { match = false; break; }
+    }
+    if (match) { overlap = k; break; }
+  }
+  if (overlap >= 2 || (overlap === 1 && nextTokens[0].length >= 4)) {
+    var rest = rawNextTokens.slice(overlap).join(" ");
+    if (!trimText(rest)) return list;
+    var appended = list.slice();
+    appended.push(rest);
+    return appended;
+  }
+
+  // 6) 전혀 다른 새 조각 → 뒤에 이어 붙이기
+  var out = list.slice();
+  out.push(nextRaw);
+  return out;
+}
+function speechPendingChunks() {
+  var chunks = state.speechFinalChunks;
   var inter = trimText(state.speechInterim);
-  if (inter) text = text ? (text + " " + inter) : inter;
-  return trimText(text);
+  if (inter) chunks = mergeSpeechChunk(chunks, inter); // interim이 final을 품은 누적 문자열이어도 중복 없이
+  return chunks;
+}
+function speechPendingText() {
+  return trimText(speechPendingChunks().join(" "));
 }
 function clearSpeechTimer() {
   if (state.speechTimer !== null && state.speechTimer !== undefined) {
@@ -1696,8 +1785,8 @@ function openRec() {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.continuous = true;
-    // 세션이 끊겨도 남은 중간 인식은 버퍼로 옮겨 두고 계속한다
-    if (trimText(state.speechInterim)) state.speechFinalChunks.push(trimText(state.speechInterim));
+    // 세션이 끊겨도 남은 중간 인식은 버퍼로 옮겨 두고 계속한다(누적 조각이면 중복 없이 병합)
+    if (trimText(state.speechInterim)) state.speechFinalChunks = mergeSpeechChunk(state.speechFinalChunks, trimText(state.speechInterim));
     state.speechInterim = "";
     state.speechInterimIdx = [];
     state.speechConsumedIdx = {};
@@ -1805,18 +1894,20 @@ function onSpeechResult(ev) {
     }
   }
   var now = Date.now();
-  var newChunks = [];
+  var hadFinal = false;
   for (var j = 0; j < rawFinals.length; j++) {
     var chunk = rawFinals[j];
-    if (newChunks.length && newChunks[newChunks.length - 1] === chunk) continue; // 같은 조각 연속 중복
-    if (state.speechLastChunkText === chunk && (now - state.speechLastChunkAt) < SPEECH_DUP_WINDOW_MS) continue; // 재시작 직후 재방출
-    newChunks.push(chunk);
-    state.speechLastChunkText = chunk;
+    var normChunk = normSpeechChunk(chunk);
+    if (state.speechLastChunkText && normSpeechChunk(state.speechLastChunkText) === normChunk && (now - state.speechLastChunkAt) < SPEECH_DUP_WINDOW_MS) continue; // 재시작 직후 재방출
+    var mergedChunks = mergeSpeechChunk(state.speechFinalChunks, chunk);
+    if (mergedChunks === state.speechFinalChunks) continue; // 완전 일치·축약 중복
+    state.speechFinalChunks = mergedChunks;
+    state.speechLastChunkText = mergedChunks[mergedChunks.length - 1]; // 합쳐진 최신 조각 기준으로 갱신
     state.speechLastChunkAt = now;
+    hadFinal = true;
   }
   var hadActivity = false;
-  if (newChunks.length) {
-    state.speechFinalChunks = state.speechFinalChunks.concat(newChunks);
+  if (hadFinal) {
     state.speechInterim = "";
     state.speechInterimIdx = [];
     hadActivity = true;

@@ -18,7 +18,7 @@ import {
   READING_NOTE,
 } from './engine.js';
 
-const APP_VERSION = '2.1.0';
+const APP_VERSION = '2.1.1';
 const MAX_MESSAGES = 200;   // 방마다 보관하는 최근 메시지 수
 const MAX_TEXT = 1000;      // 한 메시지 최대 글자 수
 const IDLE_TTL_MS = 24 * 60 * 60 * 1000; // 마지막 대화 후 24시간이 지나면 방 기록 자동 삭제
