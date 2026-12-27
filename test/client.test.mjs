@@ -79,6 +79,7 @@ function makeDom(search, opts = {}) {
   const byId = new Map();
   const timers = [];
   let timerSeq = 1;
+  let clock = 0;
   const document = {
     documentElement: new El('html'),
     title: '',
@@ -104,7 +105,7 @@ function makeDom(search, opts = {}) {
     SpeechSynthesisUtterance: function (t) { this.text = t; this.lang = ''; this.rate = 1; },
     navigator: { clipboard: { writeText() { return Promise.resolve(); } } },
     setInterval() { return 0; },
-    setTimeout(fn, ms) { const id = timerSeq++; timers.push({ id, fn, ms }); return id; },
+    setTimeout(fn, ms) { const id = timerSeq++; const m = Number(ms) || 0; timers.push({ id, fn, ms: m, at: clock + m }); return id; },
     clearTimeout(id) { const i = timers.findIndex((t) => t.id === id); if (i >= 0) timers.splice(i, 1); },
     fetch: null,
     URLSearchParams,
@@ -120,9 +121,24 @@ function makeDom(search, opts = {}) {
     Blob: undefined,
     URL: { createObjectURL() { return 'blob:x'; }, revokeObjectURL() {} },
     _timers: timers,
+    _clock() { return clock; },
+    _pendingTimers() { return timers.map((t) => ({ id: t.id, ms: t.ms, at: t.at })); },
+    // 가상 시계를 ms 만큼 진행하고, 그 사이에 예정된 타이머만 예정 시각 순서대로 실행한다
+    _advance(ms) {
+      clock += Number(ms) || 0;
+      let guard = 0;
+      while (guard++ < 50) {
+        timers.sort((a, b) => a.at - b.at || a.id - b.id);
+        const idx = timers.findIndex((t) => t.at <= clock);
+        if (idx < 0) break;
+        const t = timers.splice(idx, 1)[0];
+        t.fn();
+      }
+    },
     _flushTimers() {
       let guard = 0;
       while (timers.length && guard++ < 20) {
+        timers.sort((a, b) => a.at - b.at || a.id - b.id);
         const t = timers.shift();
         t.fn();
       }
@@ -491,13 +507,15 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   ok('용어집: 70개 기본 내장 · 검색 · 새 용어 저장(localStorage 유지)');
 }
 
-// 15. 실시간 마이크: 중간 인식(흐리게) → 확정 시 즉시 번역, 계속 듣기, 에코 차단, 권한 거부 안내
+// 15. 실시간 마이크: 중간 인식(흐리게) → 확정 조각은 버퍼에 모았다가 침묵 2.2초 뒤 한 문장 번역, 계속 듣기는 1.8초마다 전송, 권한/네트워크 안내
 {
   let translateCalls = 0;
+  let lastText = '';
   const { window, el, dom } = boot('?view=solo', async (url, init) => {
     if (String(url).indexOf('api/translate') !== -1) {
       translateCalls++;
       const body = JSON.parse(init.body);
+      lastText = body.text;
       return { ok: true, json: async () => ({
         ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Xin chào',
         engine: 'online', reading: '신 자오', reading_of: 'translation', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
@@ -518,24 +536,35 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.equal(el('interimBar').hidden, false);
   assert.match(el('interimText').textContent, /안녕하/);
   assert.equal(translateCalls, 0);
-  // 확정 → 즉시 번역 + 말풍선
+  // 확정 조각 → 바로 끊거나 보내지 않고 버퍼에 모은다
   rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '안녕하세요' }], { isFinal: true })] });
+  assert.equal(translateCalls, 0, '확정 직후엔 바로 끊지 않는다');
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
+  assert.match(el('interimText').textContent, /안녕하세요/);
+  // 2.2초 침묵 → 한 문장 번역 + 말풍선 + 단일 턴 마이크 꺼짐
+  window._advance(2199);
+  assert.equal(translateCalls, 0);
+  window._advance(1);
   await flushAll();
   assert.equal(translateCalls, 1);
+  assert.equal(lastText, '안녕하세요');
   assert.equal(el('interimBar').hidden, true);
   assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
-  // 단발(계속 듣기 OFF)이면 확정 후 마이크 꺼짐
   assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false');
-  // 계속 듣기 ON
+  // 계속 듣기 ON → 1.8초 침묵마다 전송, 마이크는 켜진 채 유지
   el('listenContBtn').fire('click');
   assert.equal(el('listenContBtn').getAttribute('aria-pressed'), 'true');
   el('micBtn').fire('click');
   const rec2 = window.__recs[1];
   assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
-  // TTS 재생 중(에코 차단): onresult 무시
   rec2.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '에코' }], { isFinal: true })] });
+  window._advance(1799);
+  assert.equal(translateCalls, 1);
+  window._advance(1);
   await flushAll();
   assert.equal(translateCalls, 2);
+  assert.equal(lastText, '에코');
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true', '계속 듣기는 전송 뒤에도 마이크 유지');
   // 권한 거부 안내
   rec2.onerror({ error: 'not-allowed' });
   assert.match(el('statusText').textContent, /권한/);
@@ -545,7 +574,7 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   const rec3 = window.__recs[2];
   rec3.onerror({ error: 'network' });
   assert.match(el('statusText').textContent, /인터넷/);
-  ok('실시간 마이크: 중간 인식 표시 → 확정 즉시 번역 · 계속 듣기 · 권한/네트워크 안내');
+  ok('실시간 마이크: 중간 인식 → 확정 청크 버퍼 → 침묵 2.2초 뒤 번역 · 계속 듣기 1.8초 · 권한/네트워크 안내');
 }
 
 // 16. TTS 재생 중에는 마이크를 멈췄다가 끝나면 자동 재개 (에코 방지)
@@ -745,6 +774,179 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   stopBtn.fire('click');
   assert.ok(cancelCount >= 1);
   ok('말풍선 즐겨찾기 · 복사 · 🔊 듣기 토글(vi-VN 단일 큐)');
+}
+
+// 23. Android Chrome이 한 문장을 0.5초 간격 3개 isFinal 청크로 쪼개 보내도 중간에 안 끊기고 한 문장으로 합쳐 1회 번역
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Hôm nay trời đẹp quá',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  const fin = (t) => Object.assign([{ transcript: t }], { isFinal: true });
+  // 1번째 확정 조각
+  rec.onresult({ resultIndex: 0, results: [fin('오늘 날씨가')] });
+  window._advance(500);
+  assert.equal(sent.length, 0, '0.5초 멈춤으로 보내지 않는다');
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true', '0.5초 멈춤으로 끊지 않는다');
+  // 2번째 조각 — Chrome이 결과 목록 전체를 다시 보내는 경우(resultIndex=0)
+  rec.onresult({ resultIndex: 0, results: [fin('오늘 날씨가'), fin('정말 좋네요')] });
+  assert.match(el('interimText').textContent, /오늘 날씨가 정말 좋네요/, '확정 누적 문장이 실시간으로 보인다');
+  // 같은 목록을 한 번 더 보내도(중복 방출) 두 번 쌓이지 않는다
+  rec.onresult({ resultIndex: 0, results: [fin('오늘 날씨가'), fin('정말 좋네요')] });
+  assert.equal(el('interimText').textContent.replace(/^[^:]+: /, ''), '오늘 날씨가 정말 좋네요');
+  window._advance(500);
+  assert.equal(sent.length, 0);
+  // 3번째 조각
+  rec.onresult({ resultIndex: 0, results: [fin('오늘 날씨가'), fin('정말 좋네요'), fin('산책하러 갈까요')] });
+  assert.match(el('interimText').textContent, /오늘 날씨가 정말 좋네요 산책하러 갈까요/);
+  window._advance(500);
+  assert.equal(sent.length, 0, '마지막 조각 뒤 2.2초가 지나기 전엔 보내지 않는다');
+  window._advance(1700);
+  await flushAll();
+  assert.equal(sent.length, 1, '한 문장으로 합쳐 1회만 번역');
+  assert.equal(sent[0], '오늘 날씨가 정말 좋네요 산책하러 갈까요');
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
+  assert.equal(el('interimBar').hidden, true);
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false');
+  ok('0.5초 간격 3개 isFinal 청크: 안 끊기고 한 문장으로 합쳐 1회 번역 + 중복 방출 제거');
+}
+
+// 24. isFinal이 들어온 직후 사용자가 마이크 버튼을 다시 눌러 멈추면 버퍼 텍스트를 버리지 않고 즉시 번역
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Xin chào',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  rec.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '안녕하세요 반갑습니다' }], { isFinal: true })] });
+  assert.equal(sent.length, 0);
+  assert.match(el('interimText').textContent, /안녕하세요 반갑습니다/);
+  // 말하다가 다시 누름(중지) → 남은 버퍼 즉시 전송
+  el('micBtn').fire('click');
+  await flushAll();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], '안녕하세요 반갑습니다');
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false');
+  assert.equal(el('interimBar').hidden, true);
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
+  // 확정 없이 중간 인식만 남은 상태에서 멈춰도 잃지 않고 즉시 번역
+  el('micBtn').fire('click');
+  const rec2 = window.__recs[1];
+  rec2.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '잠깐만요' }], { isFinal: false })] });
+  assert.match(el('interimText').textContent, /잠깐만요/);
+  el('micBtn').fire('click');
+  await flushAll();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1], '잠깐만요');
+  ok('수동 종료: 확정 버퍼·마지막 중간 인식을 버리지 않고 즉시 번역');
+}
+
+// 25. 말하는 도중 조기 no-speech·onend가 발생해도 마이크가 죽지 않고 버퍼 유지·재시작
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Xin chào',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  el('micBtn').fire('click');
+  const rec1 = window.__recs[0];
+  rec1.onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '내일 아침에' }], { isFinal: true })] });
+  // 확정 도중 조기 no-speech → 끊지 않고 버퍼 유지
+  rec1.onerror({ error: 'no-speech' });
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true', '버퍼가 있으면 no-speech로 끊지 않는다');
+  assert.match(el('interimText').textContent, /내일 아침에/);
+  // Chrome이 세션을 끝냄(onend) → 버퍼 유지한 채 잠시 뒤 재시작
+  rec1.onend();
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
+  window._advance(399);
+  assert.equal(window.__recs.length, 1, '재시작 간격 유지');
+  window._advance(1);
+  assert.equal(window.__recs.length, 2, '조기 onend 뒤 새 인식 세션 시작');
+  assert.equal(window.__recs[1].started, true);
+  assert.match(el('interimText').textContent, /내일 아침에/, '재시작 중에도 버퍼 표시 유지');
+  // 새 세션에서 이어 말한 조각을 합쳐 한 문장으로
+  window.__recs[1].onresult({ resultIndex: 0, results: [Object.assign([{ transcript: '만나요' }], { isFinal: true })] });
+  window._advance(2200);
+  await flushAll();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], '내일 아침에 만나요');
+  // 말이 없을 때는 no-speech 첫 1회로 끝내지 않고, 빈 채 두 번째에 조용히 단일 턴 종료
+  el('micBtn').fire('click');
+  const rec3 = window.__recs[2];
+  rec3.onerror({ error: 'no-speech' });
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true', '첫 no-speech로는 끄지 않는다');
+  rec3.onend();
+  window._advance(400);
+  const rec4 = window.__recs[3];
+  rec4.onerror({ error: 'no-speech' });
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'false', '빈 채 두 번째 no-speech → 조용히 종료');
+  assert.match(el('statusText').textContent, /들은 말이 없어요/);
+  ok('조기 no-speech·onend: 마이크 유지·버퍼 보존·재시작, 빈 무음 2회에만 조용히 종료');
+}
+
+// 26. 계속 듣기 모드: 1.8초 침묵 시 전송 후 마이크가 켜진 채 다음 문장을 계속 듣는다
+{
+  const sent = [];
+  const { window, el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      const body = JSON.parse(init.body);
+      sent.push(body.text);
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: body.text, translation: 'Xin chào',
+        engine: 'online', reading: '', reading_of: '', hints: [], corrections: [], suggestions: [], translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  }, { speech: true });
+  el('listenContBtn').fire('click');
+  el('micBtn').fire('click');
+  const rec = window.__recs[0];
+  const fin = (t) => Object.assign([{ transcript: t }], { isFinal: true });
+  rec.onresult({ resultIndex: 0, results: [fin('첫 번째 문장')] });
+  window._advance(1799);
+  assert.equal(sent.length, 0);
+  window._advance(1);
+  await flushAll();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0], '첫 번째 문장');
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true', '전송 뒤에도 마이크는 켜진 채');
+  assert.equal(rec.started, true);
+  assert.equal(el('interimBar').hidden, true);
+  // 같은 세션에서 다음 문장(결과 목록이 누적돼도 이전 문장은 다시 보내지 않는다)
+  rec.onresult({ resultIndex: 0, results: [fin('첫 번째 문장'), fin('두 번째 문장')] });
+  window._advance(1800);
+  await flushAll();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1], '두 번째 문장');
+  assert.equal(el('micBtn').getAttribute('aria-pressed'), 'true');
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 2);
+  ok('계속 듣기: 1.8초 침묵마다 문장 전송 후 마이크 유지·다음 문장 계속 인식');
 }
 
 console.log('\n' + pass + ' client tests passed');

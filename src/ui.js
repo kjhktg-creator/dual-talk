@@ -407,7 +407,7 @@ export const HTML = `<!doctype html>
 
 /*__GLOSSARY_JSON__*/
 
-var APP_VERSION = "2.0.0";
+var APP_VERSION = "2.1.0";
 
 /* ── 문구 (한국어 기본 · 손님이 QR로 들어오면 베트남어) ── */
 var I18N = {
@@ -424,7 +424,7 @@ var I18N = {
     placeholder: "말하거나 입력하세요…",
     send: "→",
     sendLabel: "보내기",
-    listening: "듣는 중… 말씀하세요",
+    listening: "듣는 중… 다 말하고 2초 멈추거나 버튼을 다시 누르세요",
     ttsPlaying: "🔊 읽어 주는 중… 끝나면 다시 들어요",
     translating: "번역 중…",
     sent: "번역해서 보냈어요",
@@ -570,7 +570,7 @@ var I18N = {
     setCancelPrev: "새로 읽을 때 이전 재생 멈추기",
     limitNote: "솔직한 한계: 웹 정책상 블루투스 이어폰 → 스피커폰 강제 출력 우회는 불가해요. 안드로이드 크롬에서는 스피커폰으로 출력하고, 상대에게 들려줄 때는 🔊 자동 읽기를 켜세요.\\n음성 인식은 Chrome 계열에서만 동작해요. 말풍선·용어집은 이 브라우저(localStorage)에만 저장되고, QR 2인 방은 Cloudflare Durable Object에 최대 200개·24시간 보관 후 자동 삭제돼요.",
     helpTitle: "마이크 사용 안내",
-    helpBody: "① [듣는 언어]를 고르고 큰 🎙️ 버튼을 누르면, 말하는 동안 흐리게 글자가 뜨고 말이 끝나면 바로 번역·말풍선이 올라와요.\\n② [계속 듣기]를 켜면 대화가 이어져도 자동으로 다시 들어요.\\n③ 🔊 듣기(읽어 주기)가 재생되는 동안에는 마이크를 잠시 멈춰 에코·중복 인식을 막고, 끝나면 다시 들어요.\\n④ 마이크 권한을 거부했다면 주소창 왼쪽 자물쇠 → 사이트 설정 → 마이크 → 허용.\\n⑤ 크롬에서 스피커폰으로 크게 틀고 상대에게 들려주세요. (블루투스→스피커폰 강제 전환은 웹에서 불가)",
+    helpBody: "① [듣는 언어]를 고르고 큰 🎙️ 버튼을 누르면, 말하는 동안 글자가 흐리게 쌓이고 잠깐 숨 고르기로는 끊기지 않아요. 다 말하고 약 2초 멈추면 한 문장으로 합쳐 번역·말풍선이 올라와요. 말하다가 버튼을 다시 누르면 남은 말을 바로 보내고 멈춰요.\\n② [계속 듣기]를 켜면 문장마다 약 1.8초 멈출 때마다 번역하고 마이크는 켜 둔 채 다음 말을 계속 들어요.\\n③ 🔊 듣기(읽어 주기)가 재생되는 동안에는 마이크를 잠시 멈춰 에코·중복 인식을 막고, 끝나면 다시 들어요.\\n④ 마이크 권한을 거부했다면 주소창 왼쪽 자물쇠 → 사이트 설정 → 마이크 → 허용.\\n⑤ 크롬에서 스피커폰으로 크게 틀고 상대에게 들려주세요. (블루투스→스피커폰 강제 전환은 웹에서 불가)",
     helpClose: "닫기",
     foundMsg: "찾는 메시지가 없어요."
   },
@@ -587,7 +587,7 @@ var I18N = {
     placeholder: "Nói hoặc nhập ở đây…",
     send: "→",
     sendLabel: "Gửi",
-    listening: "Đang nghe… mời bạn nói",
+    listening: "Đang nghe… nói xong ngừng 2 giây hoặc nhấn lại nút để dừng",
     ttsPlaying: "🔊 Đang đọc… xong sẽ nghe lại",
     translating: "Đang dịch…",
     sent: "Đã dịch và gửi",
@@ -1141,8 +1141,18 @@ var state = {
   confirmResetGl: false,
   glEditor: null,
   importState: null,
-  lastFinalAt: 0,
-  lastFinalText: ""
+  speechFinalChunks: [],
+  speechInterim: "",
+  speechInterimIdx: [],
+  speechConsumedIdx: {},
+  speechTimer: null,
+  speechSessionSeq: 0,
+  speechNoSpeechCount: 0,
+  speechSilenceStart: 0,
+  speechLastChunkText: "",
+  speechLastChunkAt: 0,
+  speechStartedAt: 0,
+  speechFastEnds: 0
 };
 if (state.mode === "ko2vi") state.micLang = "ko";
 if (state.mode === "vi2ko") state.micLang = "vi";
@@ -1528,6 +1538,7 @@ function pauseMicForTts() {
   if (state.wantListen || state.listening) {
     state.ttsPausedMic = true;
     if (state.restartTimer) { clearTimeout(state.restartTimer); state.restartTimer = null; }
+    clearSpeechTimer(); // 읽어 주는 동안엔 침묵 타이머를 멈춘다(에코 방지)
     clearInterim();
     if (rec) { try { rec.abort(); } catch (e) {} }
     state.listening = false;
@@ -1542,7 +1553,11 @@ function resumeMicAfterTts() {
     if (state.restartTimer) clearTimeout(state.restartTimer);
     state.restartTimer = setTimeout(function () {
       state.restartTimer = null;
-      if (state.wantListen && !state.ttsBusy && !state.listening) { setStatus(T.listening); openRec(); }
+      if (state.wantListen && !state.ttsBusy && !state.listening) {
+        setStatus(T.listening);
+        openRec();
+        if (speechPendingText()) { refreshSpeechInterim(); scheduleSpeechFlush(); }
+      }
     }, 400);
   } else {
     state.ttsPausedMic = false;
@@ -1552,6 +1567,16 @@ function resumeMicAfterTts() {
 /* ── 실시간 마이크 듣기 (Web Speech API) ── */
 var SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
 var rec = null;
+
+// Android Chrome Web Speech API 대응: 확정 조각을 모았다가 침묵이 지속되면 한 문장으로 보낸다
+var SPEECH_SILENCE_SINGLE_MS = 2200;   // 단일 턴: 마지막 말 뒤 이만큼 조용하면 전송
+var SPEECH_SILENCE_CONTINUE_MS = 1800; // 계속 듣기: 문장 하나마다 이만큼 조용하면 전송
+var SPEECH_DUP_WINDOW_MS = 1200;       // 재시작 직후·연속 중복 방출된 같은 조각을 버리는 간격
+var SPEECH_EMPTY_SILENCE_MS = 11000;   // 아무 말도 없이 이만큼 지나면 단일 턴을 조용히 끈다
+var SPEECH_NO_SPEECH_LIMIT = 2;        // 버퍼가 빈 채 no-speech가 이만큼 이어지면 단일 턴 종료
+var SPEECH_RESTART_DELAY_MS = 400;     // 조기 onend 뒤 재시작 간격
+var SPEECH_FAST_END_MS = 800;          // 시작 직후 곧바로 끝나는 비정상 종료 기준
+var SPEECH_MAX_FAST_ENDS = 5;          // 비정상 종료가 연달아 이만큼 나면 무한 재시작을 멈춘다
 
 function currentMicLang() {
   if (state.view === "room") return src === "vi" ? "vi" : (src === "ko" ? "ko" : src);
@@ -1586,11 +1611,80 @@ function updateMicUi() {
   if (state.wantListen) setStatus(T.listening);
 }
 
+/* ── 문장 누적 버퍼 + 침묵 디바운스 ── */
+function speechSilenceMs() {
+  return state.continueListen ? SPEECH_SILENCE_CONTINUE_MS : SPEECH_SILENCE_SINGLE_MS;
+}
+function speechPendingText() {
+  var text = state.speechFinalChunks.join(" ");
+  var inter = trimText(state.speechInterim);
+  if (inter) text = text ? (text + " " + inter) : inter;
+  return trimText(text);
+}
+function clearSpeechTimer() {
+  if (state.speechTimer !== null && state.speechTimer !== undefined) {
+    try { clearTimeout(state.speechTimer); } catch (e) {}
+    state.speechTimer = null;
+  }
+}
+function refreshSpeechInterim() {
+  var pending = speechPendingText();
+  if (pending) showInterim(pending);
+  else clearInterim();
+}
+function markSpeechInterimConsumed() {
+  for (var i = 0; i < state.speechInterimIdx.length; i++) state.speechConsumedIdx[state.speechInterimIdx[i]] = 1;
+  state.speechInterimIdx = [];
+}
+function takePendingSpeech() {
+  var text = speechPendingText();
+  if (trimText(state.speechInterim)) markSpeechInterimConsumed();
+  state.speechFinalChunks = [];
+  state.speechInterim = "";
+  state.speechInterimIdx = [];
+  return text;
+}
+function sendMicText(text) {
+  text = trimText(text);
+  if (!text) return false;
+  if (state.view === "room") roomSend(text);
+  else soloTranslate(text, { fromMic: true });
+  return true;
+}
+function scheduleSpeechFlush() {
+  clearSpeechTimer();
+  state.speechTimer = setTimeout(function () {
+    state.speechTimer = null;
+    flushSpeechBuffer();
+  }, speechSilenceMs());
+}
+function flushSpeechBuffer() {
+  clearSpeechTimer();
+  var text = takePendingSpeech();
+  clearInterim();
+  state.speechNoSpeechCount = 0;
+  state.speechSilenceStart = Date.now();
+  if (!text) return false;
+  if (!state.continueListen) {
+    // 단일 턴: 한 문장을 보낸 뒤 마이크를 끈다
+    state.wantListen = false;
+    state.listening = false;
+    state.ttsPausedMic = false;
+    if (state.restartTimer) { clearTimeout(state.restartTimer); state.restartTimer = null; }
+    state.speechSessionSeq++;
+    if (rec) { try { rec.stop(); } catch (e) {} }
+    updateMicUi();
+  }
+  return sendMicText(text);
+}
+
 function toggleContinue() {
   state.continueListen = !state.continueListen;
   lsSet("dual-talk:cont", state.continueListen ? "1" : "0");
   updateMicUi();
   toast(state.continueListen ? T.listenContOn : T.listenContOff);
+  // 듣는 중에 바꾸면 남아 있는 버퍼의 침묵 대기 시간을 새 모드에 맞춘다
+  if (state.wantListen && state.speechTimer !== null && speechPendingText()) scheduleSpeechFlush();
   if (state.continueListen && state.wantListen && !state.listening && !state.ttsBusy) openRec();
 }
 
@@ -1602,12 +1696,24 @@ function openRec() {
     rec.interimResults = true;
     rec.maxAlternatives = 1;
     rec.continuous = true;
-    rec.onstart = function () { state.listening = true; updateMicUi(); };
-    rec.onresult = onSpeechResult;
-    rec.onerror = onSpeechError;
-    rec.onend = onSpeechEnd;
+    // 세션이 끊겨도 남은 중간 인식은 버퍼로 옮겨 두고 계속한다
+    if (trimText(state.speechInterim)) state.speechFinalChunks.push(trimText(state.speechInterim));
+    state.speechInterim = "";
+    state.speechInterimIdx = [];
+    state.speechConsumedIdx = {};
+    var sessionId = ++state.speechSessionSeq;
+    rec.onstart = function () {
+      if (sessionId !== state.speechSessionSeq) return;
+      state.listening = true;
+      state.speechStartedAt = Date.now();
+      updateMicUi();
+    };
+    rec.onresult = function (ev) { if (sessionId !== state.speechSessionSeq) return; onSpeechResult(ev); };
+    rec.onerror = function (ev) { if (sessionId !== state.speechSessionSeq) return; onSpeechError(ev); };
+    rec.onend = function () { if (sessionId !== state.speechSessionSeq) return; onSpeechEnd(); };
     rec.start();
   } catch (e) {
+    clearSpeechTimer();
     state.wantListen = false;
     state.listening = false;
     updateMicUi();
@@ -1631,21 +1737,36 @@ function startMic() {
   if (state.wantListen) return;
   if (state.ttsBusy) stopSpeakInner();
   state.wantListen = true;
-  state.lastFinalAt = 0;
-  state.lastFinalText = "";
+  state.ttsPausedMic = false;
+  clearSpeechTimer();
+  state.speechFinalChunks = [];
+  state.speechInterim = "";
+  state.speechInterimIdx = [];
+  state.speechConsumedIdx = {};
+  state.speechNoSpeechCount = 0;
+  state.speechFastEnds = 0;
+  state.speechLastChunkText = "";
+  state.speechLastChunkAt = 0;
+  state.speechSilenceStart = Date.now();
+  state.speechStartedAt = 0;
+  clearInterim();
   openRec();
   updateMicUi();
 }
 
 function stopMic() {
+  // 말하다가 직접 끌 때: 버퍼(또는 마지막 중간 인식)가 남아 있으면 버리지 않고 바로 보낸다
+  clearSpeechTimer();
+  var pending = takePendingSpeech();
   state.wantListen = false;
   state.listening = false;
   state.ttsPausedMic = false;
   if (state.restartTimer) { clearTimeout(state.restartTimer); state.restartTimer = null; }
+  state.speechSessionSeq++;
   if (rec) { try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } }
   clearInterim();
   updateMicUi();
-  setStatus(T.micStopped);
+  if (!sendMicText(pending)) setStatus(T.micStopped);
 }
 
 function toggleMic() {
@@ -1655,6 +1776,10 @@ function toggleMic() {
 
 function restartRec() {
   if (!state.wantListen) return;
+  if (speechPendingText()) {
+    flushSpeechBuffer();
+    if (!state.wantListen) return; // 단일 턴이면 이미 전송하고 마이크를 껐다
+  }
   if (rec) { try { rec.abort(); } catch (e) {} }
   else if (!state.listening) openRec();
 }
@@ -1662,75 +1787,125 @@ function restartRec() {
 function onSpeechResult(ev) {
   if (state.ttsBusy) return; // 에코·중복 재생 방지: 읽어 주는 동안은 인식 결과를 버린다
   var results = (ev && ev.results) ? ev.results : [];
-  var start = (ev && typeof ev.resultIndex === "number") ? ev.resultIndex : 0;
-  var interim = "";
-  var finalText = "";
-  for (var i = start; i < results.length; i++) {
+  var interimNow = "";
+  var interimIdx = [];
+  var rawFinals = [];
+  for (var i = 0; i < results.length; i++) {
     var r = results[i];
     if (!r || !r[0]) continue;
-    if (r.isFinal) finalText += r[0].transcript;
-    else interim += r[0].transcript;
+    var txt = trimText(r[0].transcript || "");
+    if (!txt) continue;
+    if (r.isFinal) {
+      if (state.speechConsumedIdx[i]) continue; // 이미 받은 결과(Chrome이 resultIndex=0으로 전체를 다시 보내는 경우 대비)
+      state.speechConsumedIdx[i] = 1;
+      rawFinals.push(txt);
+    } else {
+      interimNow = interimNow ? (interimNow + " " + txt) : txt;
+      interimIdx.push(i);
+    }
   }
-  if (trimText(interim)) showInterim(interim);
-  finalText = trimText(finalText);
-  if (finalText) {
-    clearInterim();
-    handleSpeechFinal(finalText);
+  var now = Date.now();
+  var newChunks = [];
+  for (var j = 0; j < rawFinals.length; j++) {
+    var chunk = rawFinals[j];
+    if (newChunks.length && newChunks[newChunks.length - 1] === chunk) continue; // 같은 조각 연속 중복
+    if (state.speechLastChunkText === chunk && (now - state.speechLastChunkAt) < SPEECH_DUP_WINDOW_MS) continue; // 재시작 직후 재방출
+    newChunks.push(chunk);
+    state.speechLastChunkText = chunk;
+    state.speechLastChunkAt = now;
   }
+  var hadActivity = false;
+  if (newChunks.length) {
+    state.speechFinalChunks = state.speechFinalChunks.concat(newChunks);
+    state.speechInterim = "";
+    state.speechInterimIdx = [];
+    hadActivity = true;
+  }
+  if (interimNow) {
+    state.speechInterim = interimNow;
+    state.speechInterimIdx = interimIdx;
+    hadActivity = true;
+  }
+  if (!hadActivity) return;
+  state.speechNoSpeechCount = 0;
+  state.speechFastEnds = 0;
+  state.speechSilenceStart = now;
+  refreshSpeechInterim(); // 확정 누적 + 현재 중간 인식을 합쳐 보여 준다
+  scheduleSpeechFlush();  // 마지막 음성 활동 뒤 침묵이 지속될 때만 전송
 }
 
-function handleSpeechFinal(text) {
-  var now = Date.now();
-  if (text === state.lastFinalText && (now - state.lastFinalAt) < 2000) return;
-  state.lastFinalText = text;
-  state.lastFinalAt = now;
-  if (!state.continueListen) {
-    state.wantListen = false;
-    updateMicUi();
-    try { if (rec) rec.stop(); } catch (e) {}
-  }
-  if (state.view === "room") roomSend(text);
-  else soloTranslate(text, { fromMic: true });
+function failStopListening(msg, withToast) {
+  var pending = takePendingSpeech();
+  clearSpeechTimer();
+  state.wantListen = false;
+  state.listening = false;
+  state.ttsPausedMic = false;
+  if (state.restartTimer) { clearTimeout(state.restartTimer); state.restartTimer = null; }
+  state.speechSessionSeq++;
+  if (rec) { try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } }
+  clearInterim();
+  state.speechNoSpeechCount = 0;
+  updateMicUi();
+  if (!sendMicText(pending)) setStatus(msg);
+  if (withToast) toast(msg);
+}
+
+function quietStopListening() {
+  clearSpeechTimer();
+  state.wantListen = false;
+  state.listening = false;
+  state.ttsPausedMic = false;
+  if (state.restartTimer) { clearTimeout(state.restartTimer); state.restartTimer = null; }
+  state.speechSessionSeq++;
+  if (rec) { try { rec.abort(); } catch (e) { try { rec.stop(); } catch (e2) {} } }
+  state.speechFinalChunks = [];
+  state.speechInterim = "";
+  state.speechInterimIdx = [];
+  clearInterim();
+  state.speechNoSpeechCount = 0;
+  updateMicUi();
+  setStatus(T.micSilence);
 }
 
 function onSpeechError(ev) {
   var code = ev && ev.error ? String(ev.error) : "";
   if (code === "aborted") return;
   if (code === "no-speech") {
-    if (!state.continueListen) {
-      state.wantListen = false;
-      updateMicUi();
-      setStatus(T.micSilence);
+    if (!state.wantListen) return;
+    // 말이 이미 모여 있으면 침묵 타이머가 전송하도록 두고 끊지 않는다
+    if (speechPendingText()) return;
+    state.speechNoSpeechCount++;
+    var silentFor = state.speechSilenceStart ? (Date.now() - state.speechSilenceStart) : 0;
+    if (!state.continueListen && (state.speechNoSpeechCount >= SPEECH_NO_SPEECH_LIMIT || silentFor >= SPEECH_EMPTY_SILENCE_MS)) {
+      quietStopListening(); // 말이 없을 때만 단일 턴을 조용히 종료
     }
     return;
   }
-  if (code === "not-allowed" || code === "service-not-allowed") {
-    state.wantListen = false; updateMicUi(); setStatus(T.micDenied); toast(T.micDenied); return;
-  }
-  if (code === "network") {
-    state.wantListen = false; updateMicUi(); setStatus(T.micNetwork); toast(T.micNetwork); return;
-  }
-  if (code === "audio-capture") {
-    state.wantListen = false; updateMicUi(); setStatus(T.micNoMic); toast(T.micNoMic); return;
-  }
-  if (code === "language-not-supported") {
-    state.wantListen = false; updateMicUi(); setStatus(T.micLangUnsupported); toast(T.micLangUnsupported); return;
-  }
-  state.wantListen = false;
-  updateMicUi();
-  setStatus(T.micError);
+  if (code === "not-allowed" || code === "service-not-allowed") { failStopListening(T.micDenied, true); return; }
+  if (code === "network") { failStopListening(T.micNetwork, true); return; }
+  if (code === "audio-capture") { failStopListening(T.micNoMic, true); return; }
+  if (code === "language-not-supported") { failStopListening(T.micLangUnsupported, true); return; }
+  failStopListening(T.micError, false);
 }
 
 function onSpeechEnd() {
   state.listening = false;
   updateMicUiQuiet();
-  if (state.wantListen && !state.ttsBusy) {
-    if (state.restartTimer) clearTimeout(state.restartTimer);
-    state.restartTimer = setTimeout(function () {
-      state.restartTimer = null;
-      if (state.wantListen && !state.ttsBusy && !state.listening) openRec();
-    }, 350);
+  if (!state.wantListen || state.ttsBusy || state.ttsPausedMic) return;
+  var now = Date.now();
+  var lived = state.speechStartedAt ? (now - state.speechStartedAt) : SPEECH_FAST_END_MS;
+  if (lived < SPEECH_FAST_END_MS) state.speechFastEnds++;
+  else state.speechFastEnds = 0;
+  if (state.speechFastEnds > SPEECH_MAX_FAST_ENDS) {
+    failStopListening(T.micError, true); // 시작하자마자 끝나는 일이 반복되면 무한 재시작을 멈춘다
+    return;
   }
+  // 버퍼와 침묵 타이머는 그대로 둔 채 인식 세션만 안전하게 다시 연다(Android Chrome 조기 onend 대비)
+  if (state.restartTimer) clearTimeout(state.restartTimer);
+  state.restartTimer = setTimeout(function () {
+    state.restartTimer = null;
+    if (state.wantListen && !state.ttsBusy && !state.ttsPausedMic && !state.listening) openRec();
+  }, SPEECH_RESTART_DELAY_MS);
 }
 
 /* ── 서버 번역 호출 ── */
