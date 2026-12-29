@@ -1,6 +1,7 @@
 // 로컬 기능 테스트 — Cloudflare 없이 Worker 라우팅과 ChatRoom(Durable Object) 로직을 검증
 import assert from 'node:assert/strict';
 import worker, { ChatRoom } from '../src/index.js';
+import { buildSuggestions, SUGGESTION_RULES, GENERIC_CHIPS } from '../src/engine.js';
 
 class MockStorage {
   constructor() { this.map = new Map(); this.alarmAt = null; }
@@ -244,7 +245,7 @@ function gtxJson(text) {
 // 15. GET / → 새 UI 요소(마이크·계속 듣기·추천답변·크게 보여주기·용어집) + 기본 용어집 70개 주입 + 버전 헤더
 {
   const { res, text } = await call('/');
-  assert.equal(res.headers.get('x-dual-talk-version'), '2.1.1');
+  assert.equal(res.headers.get('x-dual-talk-version'), '2.2.0');
   for (const marker of ['id="tabSolo"', 'id="tabRoom"', 'id="tabGlossary"', 'id="listenContBtn"', 'id="micLangSel"',
     'id="modeAuto"', 'id="modeKoVi"', 'id="modeViKo"', 'id="replyChips"', 'id="bigRotate"', 'id="bigSpeak"',
     'id="interimBar"', 'id="jumpNew"', 'id="glossaryPanel"', 'id="glList"', 'id="btnGlExport"', 'id="btnGlImport"',
@@ -262,7 +263,7 @@ function gtxJson(text) {
 {
   const h = await call('/api/health');
   assert.equal(h.body.ok, true);
-  assert.equal(h.body.version, '2.1.1');
+  assert.equal(h.body.version, '2.2.0');
   assert.equal(h.body.glossary_count, 70);
   const mf = await call('/manifest.webmanifest');
   assert.match(mf.res.headers.get('content-type'), /manifest\+json/);
@@ -296,10 +297,10 @@ function gtxJson(text) {
   assert.ok(r.body.reading && r.body.reading_of === 'translation');
   assert.equal(r.body.reading_label, '읽기 보조');
   assert.ok(r.body.hints.some((h) => h.term === '주차' && h.prefer === 'gửi xe'));
-  assert.equal(r.body.suggestions.length, 3);
+  assert.equal(r.body.suggestions.length, 6);
   assert.equal(r.body.apply_as, 'replace');
   assert.equal(calls.length, 1);
-  ok('POST /api/translate 한→베: 온라인 + 표시 교정 + 독음 + 힌트 + 추천답변 3개');
+  ok('POST /api/translate 한→베: 온라인 + 표시 교정 + 독음 + 힌트 + 추천답변 6개');
 }
 
 // 18. POST /api/translate: 용어집 완전 일치 → 번역 호출 없이 즉시(engine glossary)
@@ -391,7 +392,7 @@ function gtxJson(text) {
   assert.deepEqual(r.body.message.corrections.map((c) => c.from + '>' + c.to), ['xe ôm>taxi']);
   assert.ok(r.body.message.reading);
   assert.ok(Array.isArray(r.body.message.suggestions));
-  assert.ok(r.body.message.suggestions.length === 3);
+  assert.ok(r.body.message.suggestions.length === 6);
   const g = await call('/api/messages?room=GLST01&since=0');
   assert.equal(g.body.messages[0].reading, r.body.message.reading);
   ok('POST /api/send: 보낸 사람의 용어집만 적용(기본 용어집 되살리지 않음) + 독음·추천답변 저장');
@@ -432,6 +433,82 @@ function gtxJson(text) {
   assert.deepEqual(r.body.corrections.map((c) => c.from + '>' + c.to),
     ['bãi đậu xe>gửi xe', 'đắt>mắc', 'máy điều hòa>máy lạnh']);
   ok('표시 교정: bãi đậu xe→gửi xe · đắt→mắc · máy điều hòa→máy lạnh');
+}
+
+// 25. 추천답변 확장(v2.2.0): 16개 카테고리 × 6개 = 96개 + 일반 8개
+{
+  assert.equal(SUGGESTION_RULES.length, 16);
+  assert.equal(SUGGESTION_RULES.reduce((n, r) => n + r.chips.length, 0), 96);
+  assert.ok(SUGGESTION_RULES.every((r) => r.chips.length === 6), '카테고리마다 6개');
+  assert.equal(GENERIC_CHIPS.length, 8);
+  for (const r of SUGGESTION_RULES) {
+    for (const c of r.chips) {
+      assert.ok(c.ko && c.vi && c.tag, '칩 필드 누락 ' + r.id);
+    }
+  }
+  ok('추천답변 규칙: 16개 카테고리 · 96개 칩 · 일반 8개');
+}
+
+// 26. 점수 기반 다중 카테고리 매칭 — 항상 6개, 두 카테고리 혼합
+{
+  const priceFood = buildSuggestions('식당에서 카드 결제 얼마예요?', 'Ở nhà hàng trả bằng thẻ bao nhiêu tiền?');
+  assert.equal(priceFood.length, 6);
+  assert.ok(priceFood.some((c) => c.tag === '결제'), '결제 칩');
+  assert.ok(priceFood.some((c) => c.tag === '주문' || c.tag === '임신·식단'), '식당 칩');
+  const unique = new Set(priceFood.map((c) => c.ko));
+  assert.equal(unique.size, 6, '중복 없는 6개');
+
+  const howMuch = buildSuggestions('얼마예요?', 'Bao nhiêu tiền vậy?');
+  assert.equal(howMuch.length, 6);
+  assert.equal(howMuch[0].tag, '가격');
+  assert.ok(howMuch.some((c) => c.tag === '대답'));
+
+  const pregnant = buildSuggestions('임산부인데 날것 말고 익혀주세요', 'Tôi đang mang thai, đừng ăn đồ sống, làm chín giúp tôi');
+  assert.equal(pregnant.length, 6);
+  assert.ok(pregnant.some((c) => c.ko === '임신 중이라 날것과 소고기는 빼 주세요'), '임산부 식단 칩');
+  assert.ok(pregnant.some((c) => c.tag === '임신'), '산부인과 칩');
+
+  const rent = buildSuggestions('월세랑 관리비 포함인가요?', 'Tiền thuê nhà và phí quản lý đã bao gồm chưa?');
+  assert.equal(rent.length, 6);
+  assert.ok(rent.some((c) => c.ko === '관리비 포함인가요?'));
+  assert.ok(rent.some((c) => c.ko === '월세 얼마예요?'));
+
+  const cafe = buildSuggestions('Cà phê sữa đá ít đường', '');
+  assert.equal(cafe.length, 6);
+  assert.ok(cafe.some((c) => c.ko === '덜 달게 해 주세요'), '베트남어 성조 입력도 매칭');
+  assert.ok(cafe.every((c) => ['음료', '포장', '매장', '시설', '대답'].includes(c.tag)));
+  ok('추천답변 매칭: 가격·식당·임신·월세·카페(성조 포함) 모두 6개 다중 카테고리');
+}
+
+// 27. 매칭 없음 → 일반 칩 6개 / 오탐 방지(짧은 단어 exact 키)
+{
+  const none = buildSuggestions('화장실', 'nhà vệ sinh');
+  assert.equal(none.length, 6);
+  assert.ok(none.every((c) => c.tag === '대답'));
+  const battery = buildSuggestions('pin yếu quá', 'pin yếu quá');
+  assert.ok(battery.every((c) => c.tag === '대답'), 'pin(배터리)은 은행 PIN으로 오탐하지 않음');
+  const sugar = buildSuggestions('Cà phê sữa đá ít đường', '');
+  assert.ok(!sugar.some((c) => c.tag === '이동'), 'đường(설탕)은 이동(길)으로 오탐하지 않음');
+  ok('추천답변: 매칭 없으면 일반 칩 6개 · 짧은 단어 오탐 방지');
+}
+
+// 28. /api/update: 추천답변 6개까지 보관(기존 5개 제한 상향)
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).includes('translate.googleapis.com')) {
+      return new Response(gtxJson('Bao nhiêu tiền?'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected');
+  };
+  const r = await post('/api/send?room=SUG6', { text: '얼마예요?', srcLang: 'ko', dstLang: 'vi', senderId: 'u1' });
+  globalThis.fetch = realFetch;
+  const id = r.body.message.id;
+  const six = r.body.message.suggestions.slice(0, 6);
+  assert.equal(six.length, 6);
+  const u = await post('/api/update?room=SUG6', { id, patch: { suggestions: six.concat([{ ko: 'x', vi: 'y', tag: 'z' }]) } });
+  assert.equal(u.body.message.suggestions.length, 6);
+  ok('/api/update: 추천답변 6개까지 저장');
 }
 
 console.log('\n' + passed + ' tests passed');

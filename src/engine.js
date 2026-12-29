@@ -199,69 +199,1240 @@ function allowsDir(g, src) {
 
 /* ── 추천답변 규칙 (app.py와 같은 내용) ── */
 var SUGGESTION_RULES = [
-  {id:'price', keys:['bao nhieu','mac qua','dat','tien','ngan','nghin','dong','thoi lai','tra bang the','얼마','비싸','가격','결제','카드','현금','깎아','거스름돈'], chips:[
-    {ko:'너무 비싸요, 조금 깎아 주세요', vi:'Mắc quá, bớt chút đi nha', tag:'가격'},
-    {ko:'카드로 결제할 수 있어요?', vi:'Trả bằng thẻ được không?', tag:'결제'},
-    {ko:'현금으로 낼게요', vi:'Tôi trả tiền mặt', tag:'결제'}
-  ]},
-  {id:'food', keys:['an ','mon','com','pho','bun','cay','ngo','uong','ca phe','menu','nuoc','do song','thit','rau','ban ','식당','음식','메뉴','맵','고수','주문','밥','국수','고기','날것','소고기'], chips:[
-    {ko:'안 맵게 해 주세요', vi:'Làm ơn không cay', tag:'주문'},
-    {ko:'고수는 많이 주세요', vi:'Cho nhiều ngò nha', tag:'주문'},
-    {ko:'임신 중이라 날것과 소고기는 빼 주세요', vi:'Tôi đang mang thai, không ăn đồ sống và thịt bò', tag:'임신·식단'}
-  ]},
-  {id:'medical', keys:['thai','bau','kham','bac si','thuoc','sieu am','dau','benh vien','phong kham','임신','병원','약','검진','산부인과','임산부','초음파','진료','출혈','두통'], chips:[
-    {ko:'임신 중입니다', vi:'Tôi đang mang thai', tag:'임신'},
-    {ko:'이 약을 먹어도 되나요?', vi:'Thuốc này bà bầu uống được không?', tag:'복약'},
-    {ko:'진료 예약하고 싶어요', vi:'Tôi muốn đặt lịch khám', tag:'예약'}
-  ]},
-  {id:'move', keys:['o dau','dung ','xe may','san bay','duong','어디','세워','택시','직진','주소','오른쪽','왼쪽','주유소'], chips:[
-    {ko:'여기서 세워 주세요', vi:'Dừng ở đây', tag:'이동'},
-    {ko:'얼마나 걸려요?', vi:'Mất bao lâu?', tag:'이동'},
-    {ko:'지도로 보여 드릴게요', vi:'Tôi chỉ trên bản đồ cho anh xem', tag:'이동'}
-  ]},
-  {id:'time', keys:['may gio','khi nao','hom nay','ngay mai','mo cua','thoi gian','언제','오늘','내일','몇 시','시간'], chips:[
-    {ko:'지금 바로 가능해요?', vi:'Bây giờ làm được không?', tag:'시간'},
-    {ko:'내일 다시 올게요', vi:'Mai tôi quay lại', tag:'시간'},
-    {ko:'몇 시까지 해요?', vi:'Mở đến mấy giờ?', tag:'시간'}
-  ]},
-  {id:'greet', keys:['cam on','xin chao','chao','xin loi','감사','안녕','죄송','고맙'], chips:[
-    {ko:'천만에요', vi:'Không có gì', tag:'인사'},
-    {ko:'다음에 또 뵙겠습니다', vi:'Hẹn gặp lại lần sau', tag:'인사'},
-    {ko:'친절하게 도와주셔서 감사합니다', vi:'Cảm ơn anh đã giúp đỡ', tag:'인사'}
-  ]}
+  {
+    "id": "price",
+    "keys": [
+      "bao nhieu",
+      "mac qua",
+      "dat qua",
+      "gia bao nhieu",
+      "het bao nhieu",
+      "tra bang the",
+      "tien mat",
+      "thanh toan",
+      "hoa don",
+      "thoi lai",
+      "giam gia",
+      "bot chut",
+      "quet ma",
+      "=qr",
+      "얼마",
+      "비싸",
+      "가격",
+      "결제",
+      "카드",
+      "현금",
+      "깎아",
+      "거스름돈",
+      "영수증",
+      "할인",
+      "계산서"
+    ],
+    "chips": [
+      {
+        "ko": "너무 비싸요, 조금 깎아 주세요",
+        "vi": "Mắc quá, bớt chút đi nha",
+        "tag": "가격"
+      },
+      {
+        "ko": "모두 얼마예요?",
+        "vi": "Tất cả bao nhiêu tiền vậy?",
+        "tag": "가격"
+      },
+      {
+        "ko": "카드로 결제할 수 있어요?",
+        "vi": "Trả bằng thẻ được không?",
+        "tag": "결제"
+      },
+      {
+        "ko": "QR로 결제할게요",
+        "vi": "Tôi quét mã QR trả nha",
+        "tag": "결제"
+      },
+      {
+        "ko": "현금으로 낼게요",
+        "vi": "Tôi trả tiền mặt nha",
+        "tag": "결제"
+      },
+      {
+        "ko": "영수증 주세요",
+        "vi": "Cho tôi xin hóa đơn nha",
+        "tag": "영수증"
+      }
+    ]
+  },
+  {
+    "id": "food",
+    "keys": [
+      "nha hang",
+      "quan an",
+      "mon an",
+      "an gi",
+      "an com",
+      "goi mon",
+      "goi them",
+      "them mon",
+      "them phan",
+      "khong cay",
+      "it cay",
+      "cay qua",
+      "do cay",
+      "rau ngo",
+      "=ngo",
+      "dung cho ngo",
+      "cho nhieu ngo",
+      "do song",
+      "thit song",
+      "thit bo",
+      "mang thai",
+      "mang ve",
+      "tinh tien",
+      "=menu",
+      "pho bo",
+      "pho ga",
+      "bun bo",
+      "bun cha",
+      "com tam",
+      "nuong",
+      "식당",
+      "음식",
+      "메뉴",
+      "맵게",
+      "덜 맵",
+      "안 맵",
+      "고수",
+      "주문",
+      "포장",
+      "날것",
+      "소고기",
+      "익혀",
+      "국수",
+      "쌀국수",
+      "식사",
+      "점심",
+      "저녁",
+      "추가 주문",
+      "반찬",
+      "구이"
+    ],
+    "chips": [
+      {
+        "ko": "안 맵게 해 주세요",
+        "vi": "Làm ơn không cay",
+        "tag": "주문"
+      },
+      {
+        "ko": "고수는 빼 주세요",
+        "vi": "Đừng cho ngò nha",
+        "tag": "주문"
+      },
+      {
+        "ko": "임신 중이라 날것과 소고기는 빼 주세요",
+        "vi": "Tôi đang mang thai, không ăn đồ sống và thịt bò",
+        "tag": "임신·식단"
+      },
+      {
+        "ko": "이거 포장해 주세요",
+        "vi": "Cho tôi mang về nha",
+        "tag": "포장"
+      },
+      {
+        "ko": "하나 더 주문할게요",
+        "vi": "Cho tôi gọi thêm một phần nha",
+        "tag": "추가"
+      },
+      {
+        "ko": "계산할게요",
+        "vi": "Tính tiền giúp tôi nha",
+        "tag": "계산"
+      }
+    ]
+  },
+  {
+    "id": "cafe",
+    "keys": [
+      "ca phe",
+      "cafe",
+      "quan nuoc",
+      "quan cafe",
+      "tra sua",
+      "tra dao",
+      "tra xanh",
+      "nuoc ep",
+      "sinh to",
+      "it da",
+      "nhieu da",
+      "khong da",
+      "nuoc da",
+      "it duong",
+      "it ngot",
+      "dung ngot",
+      "wifi",
+      "mat khau",
+      "o cam",
+      "cap dien",
+      "mang di",
+      "uong o day",
+      "=latte",
+      "카페",
+      "커피",
+      "라떼",
+      "차가운",
+      "아이스",
+      "얼음",
+      "당도",
+      "덜 달",
+      "달지 않",
+      "와이파이",
+      "콘센트",
+      "주스",
+      "스무디",
+      "테이크아웃",
+      "매장에서"
+    ],
+    "chips": [
+      {
+        "ko": "얼음 적게 주세요",
+        "vi": "Cho ít đá nha",
+        "tag": "음료"
+      },
+      {
+        "ko": "덜 달게 해 주세요",
+        "vi": "Làm ít đường thôi nha",
+        "tag": "음료"
+      },
+      {
+        "ko": "테이크아웃으로 주세요",
+        "vi": "Cho tôi mang về nha",
+        "tag": "포장"
+      },
+      {
+        "ko": "매장에서 마실게요",
+        "vi": "Tôi uống ở đây nha",
+        "tag": "매장"
+      },
+      {
+        "ko": "와이파이 비밀번호가 뭐예요?",
+        "vi": "Mật khẩu wifi là gì vậy?",
+        "tag": "시설"
+      },
+      {
+        "ko": "콘센트 있는 자리로 주세요",
+        "vi": "Cho tôi chỗ có ổ cắm nha",
+        "tag": "시설"
+      }
+    ]
+  },
+  {
+    "id": "medical",
+    "keys": [
+      "mang thai",
+      "ba bau",
+      "co bau",
+      "kham benh",
+      "kham thai",
+      "bac si",
+      "benh vien",
+      "phong kham",
+      "sieu am",
+      "xet nghiem",
+      "toa thuoc",
+      "don thuoc",
+      "=thuoc",
+      "trieu chung",
+      "dau bung",
+      "dau dau",
+      "bi dau",
+      "ra huyet",
+      "dat lich kham",
+      "san phu khoa",
+      "phu san",
+      "thai ky",
+      "=sot",
+      "tiem phong",
+      "임신",
+      "임산부",
+      "산부인과",
+      "병원",
+      "약국",
+      "처방",
+      "진료",
+      "검진",
+      "초음파",
+      "증상",
+      "두통",
+      "복통",
+      "출혈",
+      "복약",
+      "태아",
+      "출산",
+      "약을",
+      "아파요",
+      "열이 나",
+      "임신부"
+    ],
+    "chips": [
+      {
+        "ko": "임신 중입니다",
+        "vi": "Tôi đang mang thai",
+        "tag": "임신"
+      },
+      {
+        "ko": "이 약을 먹어도 되나요?",
+        "vi": "Thuốc này bà bầu uống được không?",
+        "tag": "복약"
+      },
+      {
+        "ko": "진료 예약하고 싶어요",
+        "vi": "Tôi muốn đặt lịch khám",
+        "tag": "예약"
+      },
+      {
+        "ko": "오늘 예약한 사람입니다",
+        "vi": "Tôi có hẹn khám hôm nay",
+        "tag": "예약"
+      },
+      {
+        "ko": "여기 아파요",
+        "vi": "Tôi bị đau ở đây",
+        "tag": "증상"
+      },
+      {
+        "ko": "처방전 주세요",
+        "vi": "Cho tôi xin toa thuốc nha",
+        "tag": "처방"
+      }
+    ]
+  },
+  {
+    "id": "move",
+    "keys": [
+      "o dau",
+      "di the nao",
+      "den do bang cach nao",
+      "cho toi di",
+      "dia chi",
+      "dung o day",
+      "cho toi xuong",
+      "quay phai",
+      "re phai",
+      "quay trai",
+      "re trai",
+      "di thang",
+      "di them",
+      "gui xe",
+      "dau xe",
+      "bai do",
+      "tai xe",
+      "=taxi",
+      "grab",
+      "san bay",
+      "bao lau",
+      "duong pho",
+      "tren duong",
+      "ben xe",
+      "xe bus",
+      "xe khach",
+      "택시",
+      "그랩",
+      "세워",
+      "주소",
+      "직진",
+      "오른쪽",
+      "왼쪽",
+      "주차",
+      "목적지",
+      "지도",
+      "어디",
+      "데려다",
+      "공항",
+      "걸려요",
+      "출발",
+      "도착"
+    ],
+    "chips": [
+      {
+        "ko": "여기서 세워 주세요",
+        "vi": "Dừng ở đây nha",
+        "tag": "이동"
+      },
+      {
+        "ko": "얼마나 걸려요?",
+        "vi": "Mất bao lâu?",
+        "tag": "이동"
+      },
+      {
+        "ko": "지도로 보여 드릴게요",
+        "vi": "Tôi chỉ trên bản đồ cho anh xem nha",
+        "tag": "이동"
+      },
+      {
+        "ko": "이 주소로 가 주세요",
+        "vi": "Cho tôi đi địa chỉ này nha",
+        "tag": "택시"
+      },
+      {
+        "ko": "여기 주차할 수 있어요?",
+        "vi": "Chỗ này gửi xe được không?",
+        "tag": "주차"
+      },
+      {
+        "ko": "오른쪽으로 가 주세요",
+        "vi": "Rẽ phải nha",
+        "tag": "이동"
+      }
+    ]
+  },
+  {
+    "id": "housing",
+    "keys": [
+      "thue nha",
+      "thue can ho",
+      "thue phong",
+      "can ho",
+      "tien thue",
+      "tien coc",
+      "dat coc",
+      "phi quan ly",
+      "quan ly",
+      "dien nuoc",
+      "tien dien",
+      "tien nuoc",
+      "hop dong",
+      "xem nha",
+      "xem can ho",
+      "chu nha",
+      "phong ngu",
+      "phong khach",
+      "may tang",
+      "thang may",
+      "ban giao",
+      "dien tich",
+      "gia thue",
+      "moi gioi",
+      "can ban",
+      "=chung cu",
+      "월세",
+      "보증금",
+      "관리비",
+      "전기세",
+      "전기요금",
+      "수도세",
+      "전기·수도",
+      "계약",
+      "임대",
+      "아파트",
+      "원룸",
+      "임장",
+      "층수",
+      "집 보여",
+      "입주",
+      "중개",
+      "전세"
+    ],
+    "chips": [
+      {
+        "ko": "월세 얼마예요?",
+        "vi": "Tiền thuê một tháng bao nhiêu?",
+        "tag": "월세"
+      },
+      {
+        "ko": "관리비 포함인가요?",
+        "vi": "Đã bao gồm phí quản lý chưa?",
+        "tag": "관리비"
+      },
+      {
+        "ko": "보증금은 얼마예요?",
+        "vi": "Tiền cọc là bao nhiêu vậy?",
+        "tag": "보증금"
+      },
+      {
+        "ko": "전기·수도세 별도예요?",
+        "vi": "Tiền điện nước tính riêng hả?",
+        "tag": "공과금"
+      },
+      {
+        "ko": "집 좀 보여 주세요",
+        "vi": "Cho tôi xem nhà nha",
+        "tag": "임장"
+      },
+      {
+        "ko": "계약서 주세요",
+        "vi": "Cho tôi xin hợp đồng nha",
+        "tag": "계약"
+      }
+    ]
+  },
+  {
+    "id": "bike",
+    "keys": [
+      "xe may",
+      "sh160",
+      "do xang",
+      "=xang",
+      "binh xang",
+      "dau may",
+      "thay dau",
+      "nhot dau",
+      "kiem tra xe",
+      "rua xe",
+      "sua xe",
+      "thang xe",
+      "phanh",
+      "vo xe",
+      "banh xe",
+      "bom banh",
+      "gui xe may",
+      "sua chua",
+      "xe tay ga",
+      "오토바이",
+      "주유",
+      "기름 넣",
+      "엔진오일",
+      "오일 갈",
+      "정비",
+      "타이어",
+      "브레이크",
+      "세차",
+      "바이크",
+      "SH160",
+      "배터리"
+    ],
+    "chips": [
+      {
+        "ko": "주유 가득 넣어 주세요",
+        "vi": "Đổ đầy bình xăng giúp tôi nha",
+        "tag": "주유"
+      },
+      {
+        "ko": "엔진오일 갈아 주세요",
+        "vi": "Thay dầu máy giúp tôi nha",
+        "tag": "정비"
+      },
+      {
+        "ko": "타이어 확인해 주세요",
+        "vi": "Kiểm tra vỏ xe giúp tôi nha",
+        "tag": "정비"
+      },
+      {
+        "ko": "브레이크 확인해 주세요",
+        "vi": "Kiểm tra thắng xe giúp tôi nha",
+        "tag": "정비"
+      },
+      {
+        "ko": "세차해 주세요",
+        "vi": "Rửa xe giúp tôi nha",
+        "tag": "세차"
+      },
+      {
+        "ko": "오토바이 여기 세워도 돼요?",
+        "vi": "Tôi gửi xe máy ở đây được không?",
+        "tag": "주차"
+      }
+    ]
+  },
+  {
+    "id": "hotel",
+    "keys": [
+      "khach san",
+      "nhan phong",
+      "tra phong",
+      "check in",
+      "check out",
+      "checkin",
+      "checkout",
+      "buoi sang",
+      "an sang",
+      "=khan",
+      "don phong",
+      "gui hanh ly",
+      "hanh ly",
+      "phong tam",
+      "dat phong",
+      "dieu hoa",
+      "may lanh",
+      "khach san",
+      "호텔",
+      "체크인",
+      "체크아웃",
+      "조식",
+      "수건",
+      "객실",
+      "짐 보관",
+      "짐 맡",
+      "방 청소",
+      "숙소",
+      "예약했는",
+      "트윈",
+      "더블"
+    ],
+    "chips": [
+      {
+        "ko": "체크인하고 싶어요",
+        "vi": "Tôi muốn nhận phòng",
+        "tag": "체크인"
+      },
+      {
+        "ko": "체크아웃은 몇 시예요?",
+        "vi": "Mấy giờ trả phòng vậy?",
+        "tag": "체크아웃"
+      },
+      {
+        "ko": "조식은 몇 시예요?",
+        "vi": "Bữa sáng mấy giờ vậy?",
+        "tag": "조식"
+      },
+      {
+        "ko": "수건 하나 더 주세요",
+        "vi": "Cho tôi thêm một cái khăn nha",
+        "tag": "비품"
+      },
+      {
+        "ko": "방 청소해 주세요",
+        "vi": "Dọn phòng giúp tôi nha",
+        "tag": "청소"
+      },
+      {
+        "ko": "짐 좀 맡길 수 있어요?",
+        "vi": "Tôi gửi hành lý ở đây được không?",
+        "tag": "짐 보관"
+      }
+    ]
+  },
+  {
+    "id": "bank",
+    "keys": [
+      "ngan hang",
+      "vietcombank",
+      "lam the atm",
+      "mo the",
+      "nhan the",
+      "chuyen tien",
+      "chuyen khoan",
+      "doi tien",
+      "so du",
+      "ma pin",
+      "rut tien",
+      "nap tien",
+      "mo tai khoan",
+      "tai khoan",
+      "lai suat",
+      "ty gia",
+      "the atm",
+      "=atm",
+      "은행",
+      "비엣콤",
+      "카드 받",
+      "송금",
+      "환전",
+      "잔액",
+      "계좌",
+      "출금",
+      "입금",
+      "ATM",
+      "카드 비밀번호",
+      "환율"
+    ],
+    "chips": [
+      {
+        "ko": "카드 받으러 왔어요",
+        "vi": "Tôi đến lấy thẻ",
+        "tag": "카드"
+      },
+      {
+        "ko": "송금하고 싶어요",
+        "vi": "Tôi muốn chuyển tiền",
+        "tag": "송금"
+      },
+      {
+        "ko": "환전할 수 있어요?",
+        "vi": "Tôi đổi tiền được không?",
+        "tag": "환전"
+      },
+      {
+        "ko": "잔액 확인하고 싶어요",
+        "vi": "Tôi muốn kiểm tra số dư",
+        "tag": "잔액"
+      },
+      {
+        "ko": "PIN을 잊어버렸어요",
+        "vi": "Tôi quên mã PIN rồi",
+        "tag": "PIN"
+      },
+      {
+        "ko": "계좌를 만들고 싶어요",
+        "vi": "Tôi muốn mở tài khoản",
+        "tag": "계좌"
+      }
+    ]
+  },
+  {
+    "id": "shopping",
+    "keys": [
+      "sieu thi",
+      "mua sam",
+      "=shopee",
+      "=lazada",
+      "kich thuoc",
+      "=size",
+      "mau khac",
+      "=mau",
+      "cai boc",
+      "=boc",
+      "doi hang",
+      "tra hang",
+      "mua them",
+      "san pham",
+      "khuyen mai",
+      "=sale",
+      "tap hoa",
+      "cua hang",
+      "mua o cho",
+      "마트",
+      "시장",
+      "쇼피",
+      "사이즈",
+      "색상",
+      "다른 색",
+      "봉투",
+      "교환",
+      "구매",
+      "장보기",
+      "상품",
+      "세일",
+      "편의점"
+    ],
+    "chips": [
+      {
+        "ko": "다른 사이즈 있어요?",
+        "vi": "Có size khác không?",
+        "tag": "사이즈"
+      },
+      {
+        "ko": "다른 색 있어요?",
+        "vi": "Có màu khác không?",
+        "tag": "색상"
+      },
+      {
+        "ko": "봉투 하나 주세요",
+        "vi": "Cho tôi một cái bọc nha",
+        "tag": "봉투"
+      },
+      {
+        "ko": "이거 교환하고 싶어요",
+        "vi": "Tôi muốn đổi món này",
+        "tag": "교환"
+      },
+      {
+        "ko": "환불할 수 있어요?",
+        "vi": "Tôi trả lại hàng được không?",
+        "tag": "환불"
+      },
+      {
+        "ko": "같은 거 하나 더 주세요",
+        "vi": "Cho tôi thêm một cái nữa nha",
+        "tag": "구매"
+      }
+    ]
+  },
+  {
+    "id": "delivery",
+    "keys": [
+      "giao hang",
+      "ship hang",
+      "=ship",
+      "nhan hang",
+      "goi hang",
+      "don hang",
+      "kien hang",
+      "truoc cua",
+      "o sanh",
+      "=lobby",
+      "goi dien",
+      "chua nhan duoc",
+      "bao gio toi",
+      "khi nao toi",
+      "=shipper",
+      "giao chua",
+      "ship chua",
+      "배달",
+      "택배",
+      "문 앞",
+      "로비",
+      "도착하면",
+      "전화해 주",
+      "안 왔어요",
+      "기사님",
+      "수령",
+      "배송",
+      "주문한 거",
+      "픽업"
+    ],
+    "chips": [
+      {
+        "ko": "문 앞에 놓아 주세요",
+        "vi": "Để trước cửa giúp tôi nha",
+        "tag": "배달"
+      },
+      {
+        "ko": "로비에 놓아 주세요",
+        "vi": "Để ở sảnh giúp tôi nha",
+        "tag": "배달"
+      },
+      {
+        "ko": "도착하면 전화해 주세요",
+        "vi": "Tới rồi gọi cho tôi nha",
+        "tag": "연락"
+      },
+      {
+        "ko": "언제 도착해요?",
+        "vi": "Bao lâu nữa thì tới vậy?",
+        "tag": "시간"
+      },
+      {
+        "ko": "아직 안 왔어요",
+        "vi": "Tôi chưa nhận được hàng",
+        "tag": "늦음"
+      },
+      {
+        "ko": "제 물건이에요",
+        "vi": "Đây là hàng của tôi",
+        "tag": "수령"
+      }
+    ]
+  },
+  {
+    "id": "telecom",
+    "keys": [
+      "=sim",
+      "esim",
+      "e-sim",
+      "dang ky sim",
+      "nap data",
+      "nap tien",
+      "goi data",
+      "mat khau wifi",
+      "wifi",
+      "song yeu",
+      "khong co song",
+      "nghe khong ro",
+      "cuoc goi",
+      "nha mang",
+      "viettel",
+      "kich hoat",
+      "4g",
+      "5g",
+      "dang ky",
+      "유심",
+      "이심",
+      "데이터",
+      "충전",
+      "와이파이",
+      "통화 품질",
+      "통화가",
+      "신호",
+      "통신사",
+      "비엣텔",
+      "개통",
+      "eSIM"
+    ],
+    "chips": [
+      {
+        "ko": "유심 등록하고 싶어요",
+        "vi": "Tôi muốn đăng ký SIM",
+        "tag": "유심"
+      },
+      {
+        "ko": "이 eSIM 쓸 수 있어요?",
+        "vi": "eSIM này dùng được không?",
+        "tag": "eSIM"
+      },
+      {
+        "ko": "데이터 충전할게요",
+        "vi": "Tôi muốn nạp thêm data",
+        "tag": "데이터"
+      },
+      {
+        "ko": "잔액 충전해 주세요",
+        "vi": "Nạp tiền điện thoại giúp tôi nha",
+        "tag": "충전"
+      },
+      {
+        "ko": "와이파이 비밀번호 알려 주세요",
+        "vi": "Cho tôi xin mật khẩu wifi nha",
+        "tag": "와이파이"
+      },
+      {
+        "ko": "통화가 잘 안 돼요",
+        "vi": "Gọi điện nghe không rõ",
+        "tag": "통화 품질"
+      }
+    ]
+  },
+  {
+    "id": "time",
+    "keys": [
+      "may gio",
+      "khi nao",
+      "bao gio",
+      "hom nay",
+      "ngay mai",
+      "mo cua",
+      "dong cua",
+      "thoi gian",
+      "=gio",
+      "=hen",
+      "doi lai",
+      "cho bao lau",
+      "lat nua",
+      "sang mai",
+      "chieu nay",
+      "toi nay",
+      "bao lau",
+      "몇 시",
+      "언제",
+      "오늘",
+      "내일",
+      "영업시간",
+      "몇 시까지",
+      "시간 바꿀",
+      "기다려",
+      "기다리",
+      "예약 시간",
+      "일주일",
+      "모레",
+      "오전",
+      "오후",
+      "언제까지"
+    ],
+    "chips": [
+      {
+        "ko": "지금 바로 가능해요?",
+        "vi": "Bây giờ làm được không?",
+        "tag": "시간"
+      },
+      {
+        "ko": "내일 다시 올게요",
+        "vi": "Mai tôi quay lại nha",
+        "tag": "시간"
+      },
+      {
+        "ko": "몇 시까지 해요?",
+        "vi": "Mở đến mấy giờ vậy?",
+        "tag": "영업시간"
+      },
+      {
+        "ko": "예약 시간 바꿀 수 있어요?",
+        "vi": "Tôi đổi giờ hẹn được không?",
+        "tag": "예약변경"
+      },
+      {
+        "ko": "얼마나 기다려야 해요?",
+        "vi": "Phải chờ bao lâu vậy?",
+        "tag": "기다림"
+      },
+      {
+        "ko": "10분만 기다려 주세요",
+        "vi": "Chờ tôi 10 phút nha",
+        "tag": "기다림"
+      }
+    ]
+  },
+  {
+    "id": "problem",
+    "keys": [
+      "khong duoc",
+      "bi hu",
+      "=hu",
+      "hang hong",
+      "hong roi",
+      "bi loi",
+      "bao loi",
+      "goi nham",
+      "lam sai",
+      "=huy",
+      "hoan tien",
+      "khieu nai",
+      "tiep nhan",
+      "khong nhan duoc",
+      "kiem tra lai",
+      "that lac",
+      "su co",
+      "nguoi phu trach",
+      "doi tra",
+      "khong hai long",
+      "고장",
+      "취소",
+      "환불",
+      "오주문",
+      "잘못",
+      "문제",
+      "다시 확인",
+      "확인해 주",
+      "사진 보여",
+      "담당자",
+      "불편",
+      "안 돼요",
+      "안돼요",
+      "환불해",
+      "교환해"
+    ],
+    "chips": [
+      {
+        "ko": "이거 고장 났어요",
+        "vi": "Cái này bị hư rồi",
+        "tag": "문제"
+      },
+      {
+        "ko": "주문이 잘못됐어요",
+        "vi": "Tôi bị gọi nhầm món rồi",
+        "tag": "오주문"
+      },
+      {
+        "ko": "취소하고 싶어요",
+        "vi": "Tôi muốn hủy",
+        "tag": "취소"
+      },
+      {
+        "ko": "환불해 주세요",
+        "vi": "Cho tôi hoàn tiền nha",
+        "tag": "환불"
+      },
+      {
+        "ko": "다시 확인해 주세요",
+        "vi": "Kiểm tra lại giúp tôi nha",
+        "tag": "확인"
+      },
+      {
+        "ko": "담당자 바꿔 주세요",
+        "vi": "Cho tôi gặp người phụ trách nha",
+        "tag": "요청"
+      }
+    ]
+  },
+  {
+    "id": "greet",
+    "keys": [
+      "cam on",
+      "xin chao",
+      "=chao",
+      "xin loi",
+      "khong co gi",
+      "hen gap lai",
+      "tam biet",
+      "chuc mung",
+      "chuc ngon",
+      "tot bung",
+      "nhiet tinh",
+      "giup do",
+      "cam phien",
+      "xin phep",
+      "chao ban",
+      "chao anh",
+      "chao chi",
+      "=dep",
+      "감사",
+      "고맙",
+      "안녕",
+      "죄송",
+      "미안",
+      "천만에요",
+      "환영",
+      "잘 부탁",
+      "또 뵙",
+      "친절",
+      "사과",
+      "고생하"
+    ],
+    "chips": [
+      {
+        "ko": "천만에요",
+        "vi": "Không có gì đâu",
+        "tag": "인사"
+      },
+      {
+        "ko": "정말 감사합니다",
+        "vi": "Cảm ơn anh nhiều nha",
+        "tag": "감사"
+      },
+      {
+        "ko": "죄송합니다",
+        "vi": "Xin lỗi anh nha",
+        "tag": "사과"
+      },
+      {
+        "ko": "친절하게 도와주셔서 감사합니다",
+        "vi": "Cảm ơn anh đã giúp đỡ nhiệt tình",
+        "tag": "감사"
+      },
+      {
+        "ko": "다음에 또 뵙겠습니다",
+        "vi": "Hẹn gặp lại lần sau nha",
+        "tag": "작별"
+      },
+      {
+        "ko": "잘 부탁드립니다",
+        "vi": "Mong anh giúp đỡ nha",
+        "tag": "인사"
+      }
+    ]
+  },
+  {
+    "id": "smalltalk",
+    "keys": [
+      "thoi tiet",
+      "troi dep",
+      "troi nong",
+      "troi mua",
+      "chup hinh",
+      "chup anh",
+      "=hinh",
+      "=que",
+      "den tu",
+      "han quoc",
+      "nguoi han",
+      "tot bung",
+      "de thuong",
+      "vui qua",
+      "=dep",
+      "xinh qua",
+      "사진",
+      "날씨",
+      "고향",
+      "한국에서",
+      "한국 사람",
+      "칭찬",
+      "예뻐",
+      "멋있",
+      "친절하시",
+      "반가워",
+      "취미",
+      "나이",
+      "어디 출신"
+    ],
+    "chips": [
+      {
+        "ko": "사진 찍어도 돼요?",
+        "vi": "Tôi chụp hình được không?",
+        "tag": "사진"
+      },
+      {
+        "ko": "같이 사진 찍어요",
+        "vi": "Mình chụp chung một tấm nha",
+        "tag": "사진"
+      },
+      {
+        "ko": "날씨 좋네요",
+        "vi": "Trời đẹp quá ha",
+        "tag": "날씨"
+      },
+      {
+        "ko": "정말 친절하시네요",
+        "vi": "Anh tốt bụng quá",
+        "tag": "칭찬"
+      },
+      {
+        "ko": "저는 한국에서 왔어요",
+        "vi": "Tôi đến từ Hàn Quốc",
+        "tag": "소개"
+      },
+      {
+        "ko": "고향이 어디예요?",
+        "vi": "Quê anh ở đâu vậy?",
+        "tag": "고향"
+      }
+    ]
+  }
 ];
 var GENERIC_CHIPS = [
-  {ko:'네, 알겠어요', vi:'Vâng, tôi hiểu rồi', tag:'대답'},
-  {ko:'잠시만요', vi:'Chờ tôi một chút', tag:'대답'},
-  {ko:'다시 한 번 말해 주세요', vi:'Nói lại giúp tôi lần nữa', tag:'대답'},
-  {ko:'천천히 말해 주세요', vi:'Nói chậm thôi', tag:'대답'}
+  {
+    "ko": "네, 알겠어요",
+    "vi": "Vâng, tôi hiểu rồi",
+    "tag": "대답"
+  },
+  {
+    "ko": "잠시만요",
+    "vi": "Chờ tôi một chút nha",
+    "tag": "대답"
+  },
+  {
+    "ko": "천천히 다시 말해 주세요",
+    "vi": "Nói chậm lại giúp tôi nha",
+    "tag": "대답"
+  },
+  {
+    "ko": "화면에 적어 주세요",
+    "vi": "Ghi ra màn hình giúp tôi nha",
+    "tag": "대답"
+  },
+  {
+    "ko": "이거 사진으로 보여 드릴게요",
+    "vi": "Tôi cho anh xem hình nha",
+    "tag": "대답"
+  },
+  {
+    "ko": "괜찮아요, 고맙습니다",
+    "vi": "Không sao đâu, cảm ơn nha",
+    "tag": "대답"
+  },
+  {
+    "ko": "다시 한 번 확인해 주세요",
+    "vi": "Kiểm tra lại giúp tôi nha",
+    "tag": "대답"
+  },
+  {
+    "ko": "죄송해요, 잘 못 들었어요",
+    "vi": "Xin lỗi, tôi nghe không rõ",
+    "tag": "대답"
+  }
 ];
+function normSuggest(s) {
+  var x = stripTones(s || "");
+  x = x.replace(/[âă]/g, "a").replace(/ê/g, "e").replace(/ô/g, "o").replace(/ơ/g, "o").replace(/ư/g, "u").replace(/đ/g, "d");
+  x = x.replace(/[^0-9a-z가-힣]+/g, " ");
+  return x.replace(/\s+/g, " ").replace(/^\s+|\s+$/g, "");
+}
+function suggestionKeyHit(hay, key) {
+  var k = String(key || "");
+  var exact = false;
+  if (k.charAt(0) === "=") { exact = true; k = k.slice(1); }
+  if (!k) return false;
+  if (/[가-힣]/.test(k)) return hay.indexOf(k) >= 0;
+  var kn = normSuggest(k);
+  if (!kn) return false;
+  return exact ? (hay.indexOf(" " + kn + " ") >= 0) : (hay.indexOf(" " + kn) >= 0);
+}
 function buildSuggestions(sourceText, translation) {
-  var hay = ' ' + normMatch((sourceText || '') + ' ' + (translation || '')) + ' ';
+  var hay = " " + normSuggest((sourceText || "") + " " + (translation || "")) + " ";
+  var scored = [];
+  for (var i = 0; i < SUGGESTION_RULES.length; i++) {
+    var rule = SUGGESTION_RULES[i];
+    var score = 0;
+    for (var j = 0; j < rule.keys.length; j++) {
+      if (suggestionKeyHit(hay, rule.keys[j])) score++;
+    }
+    if (score > 0) scored.push({ rule: rule, score: score, order: i });
+  }
+  scored.sort(function (a, b) { return (b.score - a.score) || (a.order - b.order); });
   var picked = [];
   var seen = {};
-  for (var i = 0; i < SUGGESTION_RULES.length && picked.length < 3; i++) {
-    var rule = SUGGESTION_RULES[i];
-    var hit = false;
-    for (var j = 0; j < rule.keys.length; j++) {
-      var k = rule.keys[j];
-      var isKo = /[가-힣]/.test(k);
-      var kn = isKo ? k : normMatch(k);
-      if (!kn) continue;
-      if (isKo ? (hay.indexOf(kn) >= 0) : (hay.indexOf(' ' + kn) >= 0)) { hit = true; break; }
-    }
-    if (hit) {
-      for (var c = 0; c < rule.chips.length && picked.length < 3; c++) {
-        var chip = rule.chips[c];
-        if (!seen[chip.ko]) { picked.push(chip); seen[chip.ko] = true; }
-      }
+  function takeFrom(rule, limit) {
+    var added = 0;
+    for (var c = 0; c < rule.chips.length && added < limit && picked.length < 6; c++) {
+      var chip = rule.chips[c];
+      if (!seen[chip.ko]) { picked.push(chip); seen[chip.ko] = true; added++; }
     }
   }
-  for (var g = 0; g < GENERIC_CHIPS.length && picked.length < 3; g++) {
+  if (scored.length === 1) {
+    takeFrom(scored[0].rule, 4);
+  } else {
+    for (var s = 0; s < scored.length && picked.length < 6; s++) takeFrom(scored[s].rule, 3);
+  }
+  for (var g = 0; g < GENERIC_CHIPS.length && picked.length < 6; g++) {
     var gc = GENERIC_CHIPS[g];
     if (!seen[gc.ko]) { picked.push(gc); seen[gc.ko] = true; }
   }
-  return picked.slice(0, 3);
+  return picked.slice(0, 6);
 }
 
 
@@ -479,5 +1650,9 @@ export {
   allowsDir,
   vietToHangul,
   buildSuggestions,
+  suggestionKeyHit,
+  normSuggest,
+  SUGGESTION_RULES,
+  GENERIC_CHIPS,
   escapeRe
 };

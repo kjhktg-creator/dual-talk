@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { HTML } from '../src/ui.js';
 import { DEFAULT_GLOSSARY } from '../src/glossary.js';
+import { buildSuggestions as buildSuggestionsServer, SUGGESTION_RULES as SERVER_RULES, GENERIC_CHIPS as SERVER_GENERIC } from '../src/engine.js';
 
 const html = HTML.replace('/*__GLOSSARY_JSON__*/', () => 'var EMBEDDED_GLOSSARY = ' + JSON.stringify(DEFAULT_GLOSSARY) + ';');
 
@@ -180,7 +181,7 @@ function boot(search, fetchImpl, opts = {}) {
   if (opts.hooks) {
     const idx = code.lastIndexOf('})();');
     assert.ok(idx >= 0, 'IIFE end not found');
-    code = code.slice(0, idx) + 'window.__test = { mergeSpeechChunk: mergeSpeechChunk, speechPendingText: speechPendingText, state: state };' + String.fromCharCode(10) + code.slice(idx);
+    code = code.slice(0, idx) + 'window.__test = { mergeSpeechChunk: mergeSpeechChunk, speechPendingText: speechPendingText, state: state, buildSuggestionsClient: buildSuggestionsClient, SUGGESTION_RULES: SUGGESTION_RULES, GENERIC_CHIPS: GENERIC_CHIPS };' + String.fromCharCode(10) + code.slice(idx);
     assert.ok(code.includes('window.__test'), 'test hook injected');
   }
   vm.runInContext(code, ctx);
@@ -375,8 +376,11 @@ async function flushAll() { await flush(); await flush(); await flush(); }
         corrections: [{ from: 'nghìn', to: 'ngàn', id: 'g02' }],
         suggestions: [
           { ko: '카드로 결제할 수 있어요?', vi: 'Trả bằng thẻ được không?', tag: '결제' },
-          { ko: '현금으로 낼게요', vi: 'Tôi trả tiền mặt', tag: '결제' },
-          { ko: '너무 비싸요, 조금 깎아 주세요', vi: 'Mắc quá, bớt chút đi nha', tag: '가격' }
+          { ko: '현금으로 낼게요', vi: 'Tôi trả tiền mặt nha', tag: '결제' },
+          { ko: '너무 비싸요, 조금 깎아 주세요', vi: 'Mắc quá, bớt chút đi nha', tag: '가격' },
+          { ko: 'QR로 결제할게요', vi: 'Tôi quét mã QR trả nha', tag: '결제' },
+          { ko: '모두 얼마예요?', vi: 'Tất cả bao nhiêu tiền vậy?', tag: '가격' },
+          { ko: '영수증 주세요', vi: 'Cho tôi xin hóa đơn nha', tag: '영수증' }
         ],
         translated: true, apply_as: 'replace', suggestion: null, note: ''
       }) };
@@ -398,17 +402,18 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.match(rows[0].querySelector('.reading').textContent, /바오 니에우 띠엔/);
   assert.match(rows[0].querySelector('.notes').textContent, /용어집 힌트/);
   assert.match(rows[0].querySelector('.notes').textContent, /표시 교정/);
-  // 추천답변 칩 3개
+  // 추천답변 칩 6개
   const chips = el('replyChips').children;
-  assert.equal(chips.length, 3);
+  assert.equal(chips.length, 6);
   assert.equal(el('suggestWrap').hidden, false);
   assert.match(chips[0].textContent, /카드로 결제할 수 있어요\?/);
+  assert.match(chips[5].textContent, /영수증 주세요/);
   // 칩을 누르면 입력창에 채워지고 자동 전송되지 않는다
   chips[0].fire('click');
   assert.equal(el('msgInput').value, '카드로 결제할 수 있어요?');
   await flushAll();
   assert.equal(calls.length, 1, '칩 클릭은 자동 전송하지 않음');
-  ok('혼자/대면 번역: 말풍선+읽기 보조+힌트·교정+추천답변 3개(채우기만)');
+  ok('혼자/대면 번역: 말풍선+읽기 보조+힌트·교정+추천답변 6개(채우기만)');
 }
 
 // 12. 두 번째 번역은 맨 위에 쌓임 + 아래로 내려 읽는 중엔 ↑ 새 번역 보기
@@ -1108,6 +1113,56 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.deepEqual(M(['안녕하세요 정말 반갑습니다'], '반갑습니다 오늘은 어땠어요'), ['안녕하세요 정말 반갑습니다', '오늘은 어땠어요'], '충분히 긴 한 단어가 겹치면 그 말은 빼고 이어 붙인다');
   assert.deepEqual(M(['오늘 날씨가 정말 좋네요'], '정말 추워요'), ['오늘 날씨가 정말 좋네요', '정말 추워요'], '짧은 한 단어 겹침은 새 조각으로 둔다');
   ok('mergeSpeechChunk 단위: 일치·문장부호 무시·축약·공백 변형·겹침·다른 조각');
+}
+
+// 32. 클라이언트 추천답변 규칙 = 서버 규칙 100% 동일 + 같은 문장에서 같은 6개
+{
+  const { window } = boot('?view=solo', EMPTY_FETCH, { hooks: true });
+  const T = window.__test;
+  assert.equal(T.SUGGESTION_RULES.length, 16);
+  assert.equal(T.GENERIC_CHIPS.length, 8);
+  assert.deepEqual(JSON.parse(JSON.stringify(T.SUGGESTION_RULES)), SERVER_RULES);
+  assert.deepEqual(JSON.parse(JSON.stringify(T.GENERIC_CHIPS)), SERVER_GENERIC);
+  const samples = [
+    ['얼마예요?', 'Bao nhiêu tiền vậy?'],
+    ['임산부인데 날것 말고 익혀주세요', 'Tôi đang mang thai, đừng ăn đồ sống, làm chín giúp tôi'],
+    ['월세랑 관리비 포함인가요?', 'Tiền thuê nhà và phí quản lý đã bao gồm chưa?'],
+    ['식당에서 카드 결제 얼마예요?', 'Ở nhà hàng trả bằng thẻ bao nhiêu tiền?'],
+    ['Cà phê sữa đá ít đường', ''],
+    ['화장실', 'nhà vệ sinh']
+  ];
+  for (const [src, tr] of samples) {
+    const client = JSON.parse(JSON.stringify(T.buildSuggestionsClient(src, tr)));
+    const server = JSON.parse(JSON.stringify(buildSuggestionsServer(src, tr)));
+    assert.equal(client.length, 6, '6개 반환: ' + src);
+    assert.deepEqual(client, server, '클라이언트=서버 결과: ' + src);
+  }
+  ok('클라이언트 추천답변: 규칙·매칭 결과가 서버와 100% 동일(6개)');
+}
+
+// 33. 클라이언트 자체 매칭(서버 suggestions 없이): 6개 렌더 + 6번째 칩 클릭도 입력창 채움
+{
+  const { el } = boot('?view=solo', async (url, init) => {
+    if (String(url).indexOf('api/translate') !== -1) {
+      return { ok: true, json: async () => ({
+        ok: true, src_lang: 'ko', dst_lang: 'vi', source_text: '월세랑 관리비 포함인가요?',
+        translation: 'Tiền thuê nhà và phí quản lý đã bao gồm chưa?', engine: 'online', engine_label: '온라인 번역',
+        reading: '', reading_of: '', hints: [], corrections: [], suggestions: [],
+        translated: true, apply_as: 'replace', suggestion: null, note: ''
+      }) };
+    }
+    return { ok: true, json: async () => ({ ok: true, messages: [], lastId: 0 }) };
+  });
+  el('msgInput').value = '월세랑 관리비 포함인가요?';
+  el('sendBtn').fire('click');
+  await flushAll();
+  const chips = el('replyChips').children;
+  assert.equal(chips.length, 6);
+  assert.match(chips[0].textContent, /월세 얼마예요\\?/);
+  assert.match(chips[1].textContent, /관리비 포함인가요\\?/);
+  chips[5].fire('click');
+  assert.equal(el('msgInput').value, '잠시만요');
+  ok('클라이언트 자체 매칭: 월세·관리비 6개 칩 렌더 + 클릭 시 입력창 채움');
 }
 
 console.log('\n' + pass + ' client tests passed');
