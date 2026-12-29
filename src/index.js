@@ -18,7 +18,7 @@ import {
   READING_NOTE,
 } from './engine.js';
 
-const APP_VERSION = '2.2.0';
+const APP_VERSION = '2.2.1';
 const MAX_MESSAGES = 200;   // 방마다 보관하는 최근 메시지 수
 const MAX_TEXT = 1000;      // 한 메시지 최대 글자 수
 const IDLE_TTL_MS = 24 * 60 * 60 * 1000; // 마지막 대화 후 24시간이 지나면 방 기록 자동 삭제
@@ -419,7 +419,7 @@ export class ChatRoom {
     }
     if (Array.isArray(patch.hints)) target.hints = patch.hints.slice(0, 10);
     if (Array.isArray(patch.corrections)) target.corrections = patch.corrections.slice(0, 10);
-    if (Array.isArray(patch.suggestions)) target.suggestions = patch.suggestions.slice(0, 6);
+    if (Array.isArray(patch.suggestions)) target.suggestions = patch.suggestions.slice(0, 4);
     if (patch.suggestion === null) {
       target.suggestion = null;
     } else if (patch.suggestion && typeof patch.suggestion === 'object') {

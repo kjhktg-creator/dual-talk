@@ -1414,25 +1414,28 @@ function buildSuggestions(sourceText, translation) {
     if (score > 0) scored.push({ rule: rule, score: score, order: i });
   }
   scored.sort(function (a, b) { return (b.score - a.score) || (a.order - b.order); });
+  // 화면에 표시할 추천답변은 4개(2열×2줄)까지 — 다중 카테고리: 1순위 2개+2순위 2개,
+  // 단일 카테고리: 1순위 3개+일반 1개, 매칭 없음: 일반 4개.
+  var MAX_SUGGESTIONS = 4;
   var picked = [];
   var seen = {};
   function takeFrom(rule, limit) {
     var added = 0;
-    for (var c = 0; c < rule.chips.length && added < limit && picked.length < 6; c++) {
+    for (var c = 0; c < rule.chips.length && added < limit && picked.length < MAX_SUGGESTIONS; c++) {
       var chip = rule.chips[c];
       if (!seen[chip.ko]) { picked.push(chip); seen[chip.ko] = true; added++; }
     }
   }
   if (scored.length === 1) {
-    takeFrom(scored[0].rule, 4);
+    takeFrom(scored[0].rule, 3);
   } else {
-    for (var s = 0; s < scored.length && picked.length < 6; s++) takeFrom(scored[s].rule, 3);
+    for (var s = 0; s < scored.length && picked.length < MAX_SUGGESTIONS; s++) takeFrom(scored[s].rule, 2);
   }
-  for (var g = 0; g < GENERIC_CHIPS.length && picked.length < 6; g++) {
+  for (var g = 0; g < GENERIC_CHIPS.length && picked.length < MAX_SUGGESTIONS; g++) {
     var gc = GENERIC_CHIPS[g];
     if (!seen[gc.ko]) { picked.push(gc); seen[gc.ko] = true; }
   }
-  return picked.slice(0, 6);
+  return picked.slice(0, MAX_SUGGESTIONS);
 }
 
 

@@ -402,18 +402,18 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.match(rows[0].querySelector('.reading').textContent, /바오 니에우 띠엔/);
   assert.match(rows[0].querySelector('.notes').textContent, /용어집 힌트/);
   assert.match(rows[0].querySelector('.notes').textContent, /표시 교정/);
-  // 추천답변 칩 6개
+  // 추천답변 칩 4개(서버가 6개를 줘도 화면에는 4개만 — 2열×2줄)
   const chips = el('replyChips').children;
-  assert.equal(chips.length, 6);
+  assert.equal(chips.length, 4);
   assert.equal(el('suggestWrap').hidden, false);
   assert.match(chips[0].textContent, /카드로 결제할 수 있어요\?/);
-  assert.match(chips[5].textContent, /영수증 주세요/);
+  assert.match(chips[3].textContent, /QR로 결제할게요/);
   // 칩을 누르면 입력창에 채워지고 자동 전송되지 않는다
   chips[0].fire('click');
   assert.equal(el('msgInput').value, '카드로 결제할 수 있어요?');
   await flushAll();
   assert.equal(calls.length, 1, '칩 클릭은 자동 전송하지 않음');
-  ok('혼자/대면 번역: 말풍선+읽기 보조+힌트·교정+추천답변 6개(채우기만)');
+  ok('혼자/대면 번역: 말풍선+읽기 보조+힌트·교정+추천답변 4개(채우기만)');
 }
 
 // 12. 두 번째 번역은 맨 위에 쌓임 + 아래로 내려 읽는 중엔 ↑ 새 번역 보기
@@ -1115,7 +1115,7 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   ok('mergeSpeechChunk 단위: 일치·문장부호 무시·축약·공백 변형·겹침·다른 조각');
 }
 
-// 32. 클라이언트 추천답변 규칙 = 서버 규칙 100% 동일 + 같은 문장에서 같은 6개
+// 32. 클라이언트 추천답변 규칙 = 서버 규칙 100% 동일 + 같은 문장에서 같은 4개
 {
   const { window } = boot('?view=solo', EMPTY_FETCH, { hooks: true });
   const T = window.__test;
@@ -1134,13 +1134,13 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   for (const [src, tr] of samples) {
     const client = JSON.parse(JSON.stringify(T.buildSuggestionsClient(src, tr)));
     const server = JSON.parse(JSON.stringify(buildSuggestionsServer(src, tr)));
-    assert.equal(client.length, 6, '6개 반환: ' + src);
+    assert.equal(client.length, 4, '4개 반환: ' + src);
     assert.deepEqual(client, server, '클라이언트=서버 결과: ' + src);
   }
-  ok('클라이언트 추천답변: 규칙·매칭 결과가 서버와 100% 동일(6개)');
+  ok('클라이언트 추천답변: 규칙·매칭 결과가 서버와 100% 동일(4개)');
 }
 
-// 33. 클라이언트 자체 매칭(서버 suggestions 없이): 6개 렌더 + 6번째 칩 클릭도 입력창 채움
+// 33. 클라이언트 자체 매칭(서버 suggestions 없이): 4개 렌더 + 4번째 칩 클릭도 입력창 채움
 {
   const { el } = boot('?view=solo', async (url, init) => {
     if (String(url).indexOf('api/translate') !== -1) {
@@ -1157,12 +1157,12 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   el('sendBtn').fire('click');
   await flushAll();
   const chips = el('replyChips').children;
-  assert.equal(chips.length, 6);
+  assert.equal(chips.length, 4);
   assert.match(chips[0].textContent, /월세 얼마예요\\?/);
   assert.match(chips[1].textContent, /관리비 포함인가요\\?/);
-  chips[5].fire('click');
-  assert.equal(el('msgInput').value, '잠시만요');
-  ok('클라이언트 자체 매칭: 월세·관리비 6개 칩 렌더 + 클릭 시 입력창 채움');
+  chips[3].fire('click');
+  assert.equal(el('msgInput').value, '네, 알겠어요');
+  ok('클라이언트 자체 매칭: 월세·관리비 4개 칩 렌더 + 클릭 시 입력창 채움');
 }
 
 console.log('\n' + pass + ' client tests passed');
