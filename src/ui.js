@@ -1,7 +1,7 @@
 // dual-talk 화면(HTML/CSS/클라이언트 JS) — Worker가 그대로 서빙하는 한 장의 HTML
 // 주의: 이 파일은 백틱 문자열 하나로 감싸여 있으므로, 안쪽 코드에는 백틱과 달러-중괄호를 쓰지 않는다.
 //       안쪽의 모든 역슬래시는 템플릿 평가에서 원래대로 돌아오도록 두 번씩 적혀 있다(scripts/check.py가 되돌린다).
-// /*__GLOSSARY_JSON__*/ 자리에는 src/index.js가 기본 용어집 70개를 넣어 서빙한다.
+// /*__GLOSSARY_JSON__*/ 자리에는 src/index.js가 기본 용어집 129개(남부 용어 70 + 베트남 지역명 59)를 넣어 서빙한다.
 export const HTML = `<!doctype html>
 <html lang="ko">
 <head>
@@ -197,7 +197,14 @@ export const HTML = `<!doctype html>
   .set-card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
   .set-title { font-size: 13px; font-weight: 800; }
   .limit-b { font-size: 12px; line-height: 1.55; color: var(--text-sub); white-space: pre-line; }
-  .empty-card { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 16px; text-align: center; font-size: 13px; color: var(--text-sub); line-height: 1.5; }
+  .empty-card { background: var(--surface); border: 1px dashed var(--border); border-radius: 12px; padding: 16px; text-align: center; font-size: 13px; color: var(--text-sub); line-height: 1.5; white-space: pre-line; }
+  .gl-subtabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .gl-subtab { min-height: 40px; border: 1px solid var(--border); background: var(--surface-2); color: var(--text); border-radius: 10px; font-size: 12.5px; font-weight: 800; font-family: inherit; cursor: pointer; padding: 4px 6px; white-space: nowrap; }
+  .gl-subtab[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+  .fav-item { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; }
+  .fav-meta { font-size: 11px; color: var(--text-sub); display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  .fav-orig { font-size: 13.5px; line-height: 1.42; margin: 0; white-space: pre-wrap; word-break: break-word; color: var(--text-sub); }
+  .fav-trans { font-size: 17px; font-weight: 800; line-height: 1.4; margin: 0; white-space: pre-wrap; word-break: break-word; }
   .backdrop { position: fixed; inset: 0; background: rgba(8,10,16,0.6); z-index: 40; }
   .sheet { position: fixed; left: 0; right: 0; bottom: 0; z-index: 45; display: flex; justify-content: center; padding: 0 10px calc(10px + env(safe-area-inset-bottom)); }
   .sheet-card { background: var(--surface); color: var(--text); border-radius: 18px 18px 14px 14px; padding: 14px; width: 100%; max-width: 520px; max-height: 86dvh; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); }
@@ -293,9 +300,13 @@ export const HTML = `<!doctype html>
   </main>
 
   <section class="panel" id="glossaryPanel" hidden>
+    <div class="gl-subtabs" role="group" aria-label="용어집 보기">
+      <button type="button" class="gl-subtab" id="glSubGlossary" aria-pressed="true">📚 용어집</button>
+      <button type="button" class="gl-subtab" id="glSubFavs" aria-pressed="false">★ 즐겨찾기 (0)</button>
+    </div>
     <div class="gl-top">
       <input id="glSearch" class="gl-search" type="search" placeholder="검색 (한국어·베트남어)" autocomplete="off" />
-      <div class="gl-actions">
+      <div class="gl-actions" id="glActions">
         <button type="button" class="btn primary" id="btnGlAdd">＋ 새 용어</button>
         <button type="button" class="btn" id="btnGlExport">내보내기 (JSON)</button>
         <button type="button" class="btn" id="btnGlImport">가져오기 (JSON)</button>
@@ -305,7 +316,8 @@ export const HTML = `<!doctype html>
       <div class="gl-count" id="glCount"></div>
     </div>
     <div class="gl-list" id="glList"></div>
-    <div class="set-card">
+    <div class="gl-list" id="favList" hidden></div>
+    <div class="set-card" id="glSettingsCard">
       <div class="set-title" id="settingsTitle">설정</div>
       <label class="check"><input type="checkbox" id="setShowPron" checked /><span id="setShowPronText">남부 한글 독음(읽기 보조) 보여주기</span></label>
       <label class="check"><input type="checkbox" id="setCancelPrev" checked /><span id="setCancelPrevText">새로 읽을 때 이전 재생 멈추기</span></label>
@@ -418,7 +430,7 @@ export const HTML = `<!doctype html>
 
 /*__GLOSSARY_JSON__*/
 
-var APP_VERSION = "2.2.1";
+var APP_VERSION = "2.2.2";
 
 /* ── 문구 (한국어 기본 · 손님이 QR로 들어오면 베트남어) ── */
 var I18N = {
@@ -497,6 +509,15 @@ var I18N = {
     apply: "적용",
     dismiss: "닫기",
     fav: "즐겨찾기",
+    favTab: "★ 즐겨찾기",
+    favSearch: "검색 (원문·번역·독음)",
+    favEmpty: "아직 즐겨찾기가 없어요.\\n말풍선의 ☆를 누르면 여기에 모여요.",
+    favEmptySearch: "찾는 즐겨찾기가 없어요.",
+    favUnstar: "★ 해제",
+    favCountPrefix: "즐겨찾기 ",
+    favCountSuffix: "개",
+    favAdded: "즐겨찾기에 담았어요.",
+    favRemoved: "즐겨찾기에서 뺐어요.",
     edited: "수정됨",
     retranslating: "번역 중…",
     orig: "원문",
@@ -660,6 +681,15 @@ var I18N = {
     apply: "Áp dụng",
     dismiss: "Đóng",
     fav: "Yêu thích",
+    favTab: "★ Yêu thích",
+    favSearch: "Tìm (nguyên văn·bản dịch·đọc kèm)",
+    favEmpty: "Chưa có mục yêu thích.\\nNhấn ☆ trên bong bóng để lưu vào đây.",
+    favEmptySearch: "Không tìm thấy mục yêu thích.",
+    favUnstar: "★ Bỏ",
+    favCountPrefix: "Yêu thích ",
+    favCountSuffix: " mục",
+    favAdded: "Đã thêm vào yêu thích.",
+    favRemoved: "Đã bỏ khỏi yêu thích.",
     edited: "Đã sửa",
     retranslating: "Đang dịch…",
     orig: "Nguyên văn",
@@ -700,8 +730,8 @@ var LANGS = [
 var TTS_LANG = { ko: "ko-KR", vi: "vi-VN", en: "en-US", ja: "ja-JP", "zh-CN": "zh-CN", th: "th-TH", id: "id-ID" };
 var ENGINE_LABEL = { online: "온라인", glossary: "용어집 일치", offline: "오프라인 폴백", same: "원문 그대로" };
 var COMBO_SKIP_IDS = ["i08", "i09"];
-var GL_CATS = ["전체", "락자 생활", "산부인과·임신", "식당·주의", "쇼핑·가격", "이동·길", "인사·일상", "사용자", "기타"];
-var GL_CAT_OPTIONS = ["락자 생활", "산부인과·임신", "식당·주의", "쇼핑·가격", "이동·길", "인사·일상", "사용자", "기타"];
+var GL_CATS = ["전체", "락자 생활", "산부인과·임신", "식당·주의", "쇼핑·가격", "이동·길", "지역명", "인사·일상", "사용자", "기타"];
+var GL_CAT_OPTIONS = ["락자 생활", "산부인과·임신", "식당·주의", "쇼핑·가격", "이동·길", "지역명", "인사·일상", "사용자", "기타"];
 
 /* ── 저장소 ── */
 function lsGet(k) { try { return window.localStorage.getItem(k); } catch (e) { return null; } }
@@ -2152,32 +2182,165 @@ function buildSuggestionsClient(sourceText, translation) {
 
 
 
+/* ── 클라이언트: 베트남 지역명 보호/치환 (서버 engine.js와 같은 규칙) ── */
+var PLACE_KO_PRE_SKIP = { "후에": true, "훼": true, "빈 통": true };
+function altTokensClient(v) {
+  return String(v == null ? "" : v).split(",").map(function (x) { return x.replace(/^\\s+|\\s+$/g, ""); }).filter(function (x) { return !!x; });
+}
+function isPlaceEntryClient(g) { return !!g && g.cat === "지역명"; }
+function koMainOfClient(g) { return String(g.ko || "").split("(")[0].replace(/^\\s+|\\s+$/g, ""); }
+function asciiFoldClient(s) {
+  var x = stripTones(s || "");
+  var out = "";
+  for (var i = 0; i < x.length; i++) {
+    var ch = x.charAt(i);
+    if (ch === "ư") out += "u";
+    else if (ch === "ơ") out += "o";
+    else if (ch === "ă" || ch === "â") out += "a";
+    else if (ch === "ê") out += "e";
+    else if (ch === "ô") out += "o";
+    else if (ch === "đ") out += "d";
+    else out += ch;
+  }
+  return out.toLowerCase();
+}
+/* 한국어 지명 변형(락쟈·푸꾸엉 등) → 표준 베트남어 지명, 베트남어 지명 → 자리표시자(__PLACE0__)로 지켜 두기 */
+function placeNamePrepClient(text, src, dst, glossary) {
+  var res = { text: String(text == null ? "" : text), tokens: [], used: [], corrections: [] };
+  if (!res.text || !glossary || !glossary.length) return res;
+  var i, g, vs, v, variant, j, k;
+  if (src === "ko" && dst === "vi") {
+    var cands = [];
+    for (i = 0; i < glossary.length; i++) {
+      g = glossary[i];
+      if (!isPlaceEntryClient(g) || !allowsDir(g, "ko") || !g.vi) continue;
+      vs = [koMainOfClient(g)].concat(altTokensClient(g.koAlt));
+      for (v = 0; v < vs.length; v++) {
+        variant = vs[v];
+        if (!variant || variant.length < 2 || PLACE_KO_PRE_SKIP[variant]) continue;
+        cands.push({ variant: variant, to: g.vi, entry: g });
+      }
+    }
+    cands.sort(function (a, b) { return b.variant.length - a.variant.length; });
+    var out = res.text;
+    for (i = 0; i < cands.length; i++) {
+      var cd = cands[i];
+      if (out.indexOf(cd.variant) >= 0) {
+        out = out.split(cd.variant).join(cd.to);
+        res.corrections.push({ from: cd.variant, to: cd.to, id: cd.entry.id });
+        res.used.push({ term: cd.variant, prefer: cd.to });
+      }
+    }
+    res.text = out;
+  } else if (src === "vi" && dst === "ko") {
+    var nt = asciiFoldClient(res.text);
+    var taken = {};
+    var ms = [];
+    var vc = [];
+    for (i = 0; i < glossary.length; i++) {
+      g = glossary[i];
+      if (!isPlaceEntryClient(g) || !allowsDir(g, "vi") || !g.ko) continue;
+      var to = koMainOfClient(g) || g.ko;
+      vs = [String(g.vi || "").replace(/^\\s+|\\s+$/g, "")].concat(altTokensClient(g.viAlt));
+      for (v = 0; v < vs.length; v++) {
+        var raw = vs[v];
+        var nv = asciiFoldClient(raw).replace(/^\\s+|\\s+$/g, "");
+        if (nv.length >= 2) vc.push({ nv: nv, to: to, raw: raw, entry: g });
+      }
+    }
+    vc.sort(function (a, b) { return b.nv.length - a.nv.length; });
+    for (i = 0; i < vc.length; i++) {
+      var cand = vc[i];
+      var from = 0;
+      while (from <= nt.length - cand.nv.length) {
+        var idx = nt.indexOf(cand.nv, from);
+        if (idx < 0) break;
+        var end = idx + cand.nv.length;
+        var before = idx > 0 ? nt.charAt(idx - 1) : "";
+        var after = end < nt.length ? nt.charAt(end) : "";
+        var okB = !before || !/[a-z0-9]/.test(before) && before !== "_";
+        var okA = !after || !/[a-z0-9]/.test(after) && after !== "_";
+        var ov = false;
+        for (k = idx; k < end; k++) { if (taken[k]) { ov = true; break; } }
+        if (okB && okA && !ov) {
+          for (k = idx; k < end; k++) taken[k] = true;
+          ms.push({ start: idx, end: end, to: cand.to, raw: res.text.slice(idx, end), entry: cand.entry });
+        }
+        from = idx + 1;
+      }
+    }
+    ms.sort(function (a, b) { return a.start - b.start; });
+    if (ms.length) {
+      var out2 = "";
+      var pos = 0;
+      for (i = 0; i < ms.length; i++) {
+        var mt = ms[i];
+        out2 += res.text.slice(pos, mt.start);
+        var tok = "__PLACE" + i + "__";
+        out2 += tok;
+        res.tokens.push({ token: tok, to: mt.to });
+        res.corrections.push({ from: mt.raw, to: mt.to, id: mt.entry.id });
+        res.used.push({ term: mt.raw, prefer: mt.to });
+        pos = mt.end;
+      }
+      out2 += res.text.slice(pos);
+      res.text = out2;
+    }
+  }
+  return res;
+}
+function placeNameRestoreClient(text, tokens) {
+  var out = String(text == null ? "" : text);
+  if (!tokens || !tokens.length) return out;
+  for (var i = 0; i < tokens.length; i++) {
+    var t = tokens[i];
+    if (!t || !t.token) continue;
+    out = out.split(t.token).join(t.to);
+    out = out.split(t.token.toLowerCase()).join(t.to);
+    out = out.split(t.token.toUpperCase()).join(t.to);
+  }
+  return out;
+}
+
 /* ── 클라이언트: 오프라인(용어집) 번역 — 서버에 닿지 않을 때 ── */
 function offlineTranslateClient(text, dir, glossary) {
   var src = dir.src;
   var dst = dir.dst;
   var list = (glossary || []).filter(function (g) { return g && !g.deleted && (g.ko || g.vi); });
   var n = normMatch(text);
+  var nl = n.replace(/ /g, "");
   var sortedPrio = list.slice().sort(function (a, b) { return (a.prio || 2) - (b.prio || 2); });
   var hit = null;
+  var hitTerm = "";
   if (n) {
     for (var i = 0; i < sortedPrio.length; i++) {
       var g = sortedPrio[i];
       if (!allowsDir(g, src)) continue;
       var a = src === "ko" ? g.ko : g.vi;
       var b = src === "ko" ? g.vi : g.ko;
-      if (a && b && normMatch(a) === n) { hit = g; break; }
+      if (!a || !b) continue;
+      if (normMatch(a) === n) { hit = g; hitTerm = a; break; }
+      var alts = src === "ko" ? altTokensClient(g.koAlt) : altTokensClient(g.viAlt);
+      for (var al = 0; al < alts.length; al++) {
+        var an = normMatch(alts[al]);
+        if (an && (an === n || an.replace(/ /g, "") === nl)) { hit = g; hitTerm = alts[al]; break; }
+      }
+      if (hit) break;
     }
   }
   var trans = text;
   var engine = "offline";
   var note = "";
   var used = [];
+  var corrections = [];
   if (hit) {
     trans = src === "ko" ? hit.vi : hit.ko;
     engine = "glossary";
   } else {
-    var out = text;
+    var prep = placeNamePrepClient(text, src, dst, list);
+    var out = prep.text;
+    used = prep.used.slice();
+    corrections = prep.corrections.slice();
     if (src === "ko") {
       var koList = sortedPrio.filter(function (x) { return allowsDir(x, "ko") && COMBO_SKIP_IDS.indexOf(x.id) < 0; })
         .sort(function (p, q) { return (q.ko || "").length - (p.ko || "").length; });
@@ -2201,11 +2364,14 @@ function offlineTranslateClient(text, dir, glossary) {
         }
       }
     }
+    out = placeNameRestoreClient(out, prep.tokens);
     if (used.length && out.replace(/^\\s+|\\s+$/g, "") !== String(text).replace(/^\\s+|\\s+$/g, "")) {
       trans = out;
       note = "오프라인 용어집 조합 결과예요. 문장 다듬기는 온라인 연결 후 재번역해 주세요.";
     } else {
       trans = text;
+      used = [];
+      corrections = [];
       note = "번역 서버에 연결하지 못했고 용어집에서 일치하는 표현을 찾지 못해 원문을 그대로 표시합니다.";
     }
   }
@@ -2214,7 +2380,7 @@ function offlineTranslateClient(text, dir, glossary) {
   if (dst === "vi") { reading = vietToHangul(trans); readingOf = "translation"; }
   else if (src === "vi") { reading = vietToHangul(text); readingOf = "source"; }
   var hints = hit
-    ? [{ term: src === "ko" ? hit.ko : hit.vi, prefer: src === "ko" ? hit.vi : hit.ko, note: hit.note || "", id: hit.id }]
+    ? [{ term: hitTerm || (src === "ko" ? hit.ko : hit.vi), prefer: src === "ko" ? hit.vi : hit.ko, note: hit.note || "", id: hit.id }]
     : used.slice(0, 4).map(function (u) { return { term: u.term, prefer: u.prefer, note: "", id: "" }; });
   return {
     ok: true,
@@ -2228,7 +2394,7 @@ function offlineTranslateClient(text, dir, glossary) {
     reading: reading,
     reading_of: readingOf,
     hints: hints,
-    corrections: [],
+    corrections: corrections,
     suggestions: buildSuggestionsClient(text, trans),
     translated: engine === "glossary",
     apply_as: "replace",
@@ -2320,6 +2486,10 @@ var state = {
   glIndex: [],
   glSearch: "",
   glCat: "전체",
+  glSub: "glossary",
+  favs: [],
+  favSearch: "",
+  favSpeakBtns: {},
   confirmDelGl: null,
   confirmResetGl: false,
   glEditor: null,
@@ -2397,8 +2567,15 @@ var emptyState = el("emptyState");
 function currentList() { return state.view === "room" ? state.roomMsgs : state.soloMsgs; }
 function listKey(m) { return (state.view === "room" ? "r" : "s") + m.id; }
 function findMsgByKey(key) {
+  var ks = String(key || "");
+  if (ks.indexOf("fav:") === 0) {
+    var fid = ks.slice(4);
+    var favs = state.favs || [];
+    for (var f = 0; f < favs.length; f++) if (favs[f].id === fid) return favs[f];
+    return null;
+  }
   var list = currentList();
-  for (var i = 0; i < list.length; i++) if (listKey(list[i]) === key) return list[i];
+  for (var i = 0; i < list.length; i++) if (listKey(list[i]) === ks) return list[i];
   return null;
 }
 function isMine(m) {
@@ -2658,6 +2835,13 @@ function updateSpeakLabels() {
     var b = map[k];
     if (!b) continue;
     b.textContent = (state.speakingKey === k) ? T.stop : T.speak;
+  }
+  var fmap = state.favSpeakBtns || {};
+  for (var fk in fmap) {
+    if (!Object.prototype.hasOwnProperty.call(fmap, fk)) continue;
+    var fb = fmap[fk];
+    if (!fb) continue;
+    fb.textContent = (state.speakingKey === fk) ? T.stop : T.speak;
   }
   var bs = el("bigSpeak");
   if (bs) bs.textContent = (state.bigKey && state.speakingKey === state.bigKey) ? T.stop : T.speak;
@@ -3318,6 +3502,7 @@ function addRoomMessage(m, mine) {
   state.roomMsgs.unshift(m);
   if (state.roomMsgs.length > 200) state.roomMsgs.length = 200;
   if (m.id > state.lastId) state.lastId = m.id;
+  if (m.fav) addFavFromMsg(m, "r" + m.id, room);
   renderAll({ keepScroll: true, hasNew: true });
   if (!mine) maybeAutoSpeak(m);
 }
@@ -3344,6 +3529,7 @@ function poll() {
           state.seen[m.id] = true;
           state.roomMsgs.unshift(m);
           added.push(m);
+          if (m.fav) addFavFromMsg(m, "r" + m.id, room);
           if (m.id > state.lastId) state.lastId = m.id;
         }
         if (state.roomMsgs.length > 200) state.roomMsgs.length = 200;
@@ -3408,6 +3594,7 @@ function retranslate(key) {
         hints: res.hints || cur.hints || [],
         corrections: res.corrections || []
       });
+      syncFavFromMsg(cur, key);
       toast(T.retransSugg);
     } else {
       persistMsg(cur, {
@@ -3422,6 +3609,7 @@ function retranslate(key) {
         editedTrans: false,
         translated: res.translated !== false
       });
+      syncFavFromMsg(cur, key);
       toast(T.retransDone);
     }
     renderAll({ keepScroll: true });
@@ -3445,6 +3633,7 @@ function applySuggestion(key) {
     note: "",
     translated: true
   });
+  syncFavFromMsg(m, key);
   renderAll({ keepScroll: true });
   toast(T.appliedSugg);
 }
@@ -3459,8 +3648,16 @@ function dismissSuggestion(key) {
 function toggleFav(key) {
   var m = findMsgByKey(key);
   if (!m) return;
-  persistMsg(m, { fav: !m.fav });
+  var rk = state.view === "room" ? room : "";
+  var nowFav = !m.fav;
+  persistMsg(m, { fav: nowFav });
+  if (nowFav) addFavFromMsg(m, key, rk);
+  else removeFavBySrcKey(key, rk);
   renderAll({ keepScroll: true });
+  if (state.glSub === "favs") renderFavs();
+  var sub = el("glSubFavs");
+  if (sub) sub.textContent = T.favTab + " (" + (state.favs || []).length + ")";
+  toast(nowFav ? T.favAdded : T.favRemoved);
 }
 
 function legacyCopy(text) {
@@ -3507,6 +3704,7 @@ function saveEdit(key, newSrc, newTrans, addGl) {
   if (patch.editedTrans && m.suggestion) patch.suggestion = null;
   state.editingKey = null;
   persistMsg(m, patch);
+  syncFavFromMsg(m, key);
   if (addGl) {
     var entry = {
       id: newId("u_"), cat: "사용자",
@@ -3586,7 +3784,7 @@ function effectiveGlossary() {
 }
 function glossaryPayload() {
   return effectiveGlossary().map(function (g) {
-    return { id: g.id, cat: g.cat, ko: g.ko, vi: g.vi, dir: g.dir, prio: g.prio, avoid: g.avoid || "", note: g.note || "" };
+    return { id: g.id, cat: g.cat, ko: g.ko, vi: g.vi, dir: g.dir, prio: g.prio, avoid: g.avoid || "", note: g.note || "", koAlt: g.koAlt || "", viAlt: g.viAlt || "" };
   });
 }
 function saveGlossaryOverride(entry) {
@@ -3647,6 +3845,7 @@ function buildGlItem(g) {
   item.appendChild(badges);
   var pron = g.pron || (g.vi ? vietToHangul(g.vi) : "");
   if (pron) item.appendChild(mk("div", "gl-pron", T.readingLabel + " · " + pron));
+  if (g.koAlt) item.appendChild(mk("div", "gl-note", "한글 변형: " + g.koAlt));
   if (g.note) item.appendChild(mk("div", "gl-note", g.note));
   if (state.confirmDelGl === g.id) {
     var cf = mk("div", "gl-confirm");
@@ -3676,9 +3875,9 @@ function renderGlossary() {
       else if (g.cat !== state.glCat) continue;
     }
     if (q) {
-      var hay = (g.ko + " " + g.vi + " " + (g.note || "") + " " + (g.avoid || "")).toLowerCase();
+      var hay = (g.ko + " " + g.vi + " " + (g.note || "") + " " + (g.avoid || "") + " " + (g.koAlt || "") + " " + (g.viAlt || "")).toLowerCase();
       var hit = hay.indexOf(q) >= 0;
-      if (!hit && qn && normMatch(g.ko + " " + g.vi).indexOf(qn) >= 0) hit = true;
+      if (!hit && qn && normMatch(g.ko + " " + g.vi + " " + (g.koAlt || "") + " " + (g.viAlt || "")).indexOf(qn) >= 0) hit = true;
       if (!hit) continue;
     }
     list.push(g);
@@ -3708,7 +3907,10 @@ function openGlSheet(id) {
     var all = effectiveGlossary();
     for (var i = 0; i < all.length; i++) if (all[i].id === id) { g = all[i]; break; }
   }
-  state.glEditor = id ? { id: id } : { id: null };
+  var g = null;
+  var allGl = effectiveGlossary();
+  for (var k = 0; k < allGl.length; k++) if (allGl[k].id === id) { g = allGl[k]; break; }
+  state.glEditor = id ? { id: id, koAlt: g ? (g.koAlt || "") : "", viAlt: g ? (g.viAlt || "") : "" } : { id: null, koAlt: "", viAlt: "" };
   el("glSheetTitle").textContent = id ? T.glEditTitle : T.glNewTitle;
   el("fKo").value = g ? (g.ko || "") : "";
   el("fVi").value = g ? (g.vi || "") : "";
@@ -3759,6 +3961,8 @@ function saveGlSheet() {
     prio: parseInt(el("fPrio").value, 10) || 2,
     avoid: trimText(el("fAvoid").value),
     note: trimText(el("fNote").value),
+    koAlt: (state.glEditor && state.glEditor.koAlt) ? state.glEditor.koAlt : "",
+    viAlt: (state.glEditor && state.glEditor.viAlt) ? state.glEditor.viAlt : "",
     custom: true,
     updatedAt: Date.now()
   };
@@ -3795,7 +3999,7 @@ function openHelp() {
 /* ── 용어집 JSON 내보내기 / 가져오기 ── */
 function exportPayload() {
   var gl = effectiveGlossary().map(function (g) {
-    return { id: g.id, cat: g.cat, ko: g.ko, vi: g.vi, pron: g.pron || "", dir: g.dir, prio: g.prio, avoid: g.avoid || "", note: g.note || "", custom: !!g.custom };
+    return { id: g.id, cat: g.cat, ko: g.ko, vi: g.vi, pron: g.pron || "", dir: g.dir, prio: g.prio, avoid: g.avoid || "", note: g.note || "", custom: !!g.custom, koAlt: g.koAlt || "", viAlt: g.viAlt || "" };
   });
   return { app: "dual-talk", version: APP_VERSION, exportedAt: new Date().toISOString(), glossary: gl };
 }
@@ -3849,7 +4053,9 @@ function handleImportFile(file) {
         dir: (it.dir === "ko2vi" || it.dir === "vi2ko") ? it.dir : "both",
         prio: parseInt(it.prio, 10) || 2,
         avoid: String(it.avoid || ""),
-        note: String(it.note || "")
+        note: String(it.note || ""),
+        koAlt: String(it.koAlt || ""),
+        viAlt: String(it.viAlt || "")
       });
     }
     var existing = effectiveGlossary();
@@ -3906,13 +4112,13 @@ function applyImport(overwrite) {
     var v = st.fresh[i];
     var id = (v.id && !isBuiltinId(v.id) && !taken[v.id]) ? v.id : newId("u_");
     taken[id] = true;
-    saveGlossaryOverride({ id: id, cat: v.cat, ko: v.ko, vi: v.vi, pron: v.pron, dir: v.dir, prio: v.prio, avoid: v.avoid, note: v.note, custom: true, updatedAt: Date.now() });
+    saveGlossaryOverride({ id: id, cat: v.cat, ko: v.ko, vi: v.vi, pron: v.pron, dir: v.dir, prio: v.prio, avoid: v.avoid, note: v.note, koAlt: v.koAlt || "", viAlt: v.viAlt || "", custom: true, updatedAt: Date.now() });
     added++;
   }
   for (var c = 0; c < st.conflicts.length; c++) {
     if (!overwrite) { kept++; continue; }
     var hit = st.conflicts[c];
-    saveGlossaryOverride({ id: hit.existing.id, cat: hit.item.cat, ko: hit.item.ko, vi: hit.item.vi, pron: hit.item.pron, dir: hit.item.dir, prio: hit.item.prio, avoid: hit.item.avoid, note: hit.item.note, custom: true, updatedAt: Date.now() });
+    saveGlossaryOverride({ id: hit.existing.id, cat: hit.item.cat, ko: hit.item.ko, vi: hit.item.vi, pron: hit.item.pron, dir: hit.item.dir, prio: hit.item.prio, avoid: hit.item.avoid, note: hit.item.note, koAlt: hit.item.koAlt || "", viAlt: hit.item.viAlt || "", custom: true, updatedAt: Date.now() });
     replaced++;
   }
   state.importState = null;
@@ -3944,6 +4150,211 @@ function loadSolo() {
 }
 function saveSolo() {
   lsSet("dual-talk:solo", JSON.stringify(state.soloMsgs.slice(0, 200)));
+}
+
+/* ── ★ 즐겨찾기 모아보기 — 대화 목록(msgs)·비우기와 별도로 보관 ── */
+var FAVS_KEY = "dual_talk_favs_v1";
+function loadFavs() {
+  var raw = lsGet(FAVS_KEY);
+  var list = [];
+  if (raw) {
+    try {
+      var arr = JSON.parse(raw);
+      if (Array.isArray(arr)) list = arr;
+    } catch (e) {}
+  }
+  var out = [];
+  for (var i = 0; i < list.length; i++) {
+    var f = list[i];
+    if (!f || typeof f !== "object" || !f.id) continue;
+    if (!f.origText && !f.transText) continue;
+    if (!f.reading) f.reading = "";
+    out.push(f);
+  }
+  state.favs = out;
+  return raw !== null;
+}
+function saveFavs() {
+  lsSet(FAVS_KEY, JSON.stringify(state.favs.slice(0, 500)));
+}
+function favFromMsg(m, srcKey, roomCode) {
+  return {
+    id: newId("f_"),
+    srcKey: srcKey,
+    room: roomCode || "",
+    srcLang: m.srcLang,
+    dstLang: m.dstLang,
+    origText: m.origText || "",
+    transText: m.transText || "",
+    reading: m.reading || "",
+    readingOf: m.readingOf || "",
+    createdAt: m.createdAt || new Date().toISOString(),
+    favedAt: Date.now()
+  };
+}
+function addFavFromMsg(m, srcKey, roomCode) {
+  if (!m) return false;
+  var rk = roomCode || "";
+  for (var i = 0; i < state.favs.length; i++) {
+    var f = state.favs[i];
+    if (f.srcKey === srcKey && (f.room || "") === rk) {
+      f.origText = m.origText || "";
+      f.transText = m.transText || "";
+      f.reading = m.reading || "";
+      f.readingOf = m.readingOf || "";
+      f.srcLang = m.srcLang;
+      f.dstLang = m.dstLang;
+      saveFavs();
+      return false;
+    }
+  }
+  state.favs.unshift(favFromMsg(m, srcKey, rk));
+  if (state.favs.length > 500) state.favs.length = 500;
+  saveFavs();
+  return true;
+}
+function removeFavBySrcKey(srcKey, roomCode) {
+  var rk = roomCode || "";
+  var before = state.favs.length;
+  state.favs = state.favs.filter(function (f) { return !(f.srcKey === srcKey && (f.room || "") === rk); });
+  if (state.favs.length !== before) saveFavs();
+}
+function syncFavFromMsg(m, srcKey) {
+  if (!m || !m.fav) return;
+  var rk = state.view === "room" ? room : "";
+  for (var i = 0; i < state.favs.length; i++) {
+    var f = state.favs[i];
+    if (f.srcKey === srcKey && (f.room || "") === rk) {
+      f.origText = m.origText || "";
+      f.transText = m.transText || "";
+      f.reading = m.reading || "";
+      f.readingOf = m.readingOf || "";
+      f.srcLang = m.srcLang;
+      f.dstLang = m.dstLang;
+      saveFavs();
+      if (state.view === "glossary") renderFavs();
+      return;
+    }
+  }
+}
+function migrateFavsFromSolo() {
+  for (var i = 0; i < state.soloMsgs.length; i++) {
+    var m = state.soloMsgs[i];
+    if (m && m.fav) addFavFromMsg(m, listKey(m), "");
+  }
+  saveFavs();
+}
+function unfavById(id) {
+  var f = null;
+  for (var i = 0; i < state.favs.length; i++) if (state.favs[i].id === id) { f = state.favs[i]; break; }
+  if (!f) return;
+  state.favs = state.favs.filter(function (x) { return x.id !== id; });
+  saveFavs();
+  var srcKey = String(f.srcKey || "");
+  if (srcKey.charAt(0) === "r") {
+    var mid = Number(srcKey.slice(1));
+    for (var j = 0; j < state.roomMsgs.length; j++) {
+      if (state.roomMsgs[j].id === mid && (f.room || "") === room) { state.roomMsgs[j].fav = false; break; }
+    }
+    if (f.room) {
+      fetch("api/update?room=" + encodeURIComponent(f.room), {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ id: mid, patch: { fav: false } })
+      }).catch(function () {});
+    }
+  } else if (srcKey.charAt(0) === "s") {
+    for (var k = 0; k < state.soloMsgs.length; k++) {
+      if ("s" + state.soloMsgs[k].id === srcKey) { state.soloMsgs[k].fav = false; break; }
+    }
+    saveSolo();
+  }
+  renderFavs();
+  toast(T.favRemoved);
+}
+function copyFav(f) {
+  var text = f.transText || f.origText || "";
+  var done = function () { toast(T.copiedBubble); };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(done, function () { if (legacyCopy(text)) done(); });
+  } else if (legacyCopy(text)) done();
+}
+function buildFavItem(f) {
+  var item = mk("div", "fav-item");
+  item.setAttribute("data-fid", f.id);
+  var fk = "fav:" + f.id;
+  var meta = mk("div", "fav-meta");
+  meta.appendChild(mk("span", null, langName(f.srcLang) + " → " + langName(f.dstLang)));
+  var d = new Date(f.createdAt || f.favedAt || Date.now());
+  if (!isNaN(d.getTime())) meta.appendChild(mk("span", null, fmtDate(d.getTime()) + " " + clockText(f.createdAt || f.favedAt)));
+  meta.appendChild(mk("span", "badge", "★"));
+  item.appendChild(meta);
+  item.appendChild(mk("div", "b-label", T.orig + " · " + langName(f.srcLang)));
+  item.appendChild(mk("p", "fav-orig", f.origText || ""));
+  item.appendChild(mk("div", "b-label", T.trans + " · " + langName(f.dstLang)));
+  item.appendChild(mk("p", "fav-trans", f.transText || f.origText || ""));
+  if (state.showPron && f.reading) {
+    var rd = mk("div", "reading");
+    var roLabel = f.readingOf === "source" ? langName(f.srcLang) : langName(f.dstLang);
+    rd.appendChild(mk("div", "b-label", T.readingLabel + " · " + roLabel));
+    rd.appendChild(mk("div", null, f.reading));
+    item.appendChild(rd);
+  }
+  var acts = mk("div", "bubble-actions");
+  var speakBtn = mkBtn(state.speakingKey === fk ? T.stop : T.speak, "act-btn", function () {
+    speakText(fk, f.transText || f.origText || "", f.dstLang);
+  });
+  state.favSpeakBtns[fk] = speakBtn;
+  acts.appendChild(speakBtn);
+  acts.appendChild(mkBtn(T.copyBubble, "act-btn", function () { copyFav(f); }));
+  acts.appendChild(mkBtn(T.big, "act-btn", function () { openBig(fk); }));
+  acts.appendChild(mkBtn(T.favUnstar, "act-btn fav-on", function () { unfavById(f.id); }));
+  item.appendChild(acts);
+  return item;
+}
+function renderFavs() {
+  var box = el("favList");
+  if (!box) return;
+  clearChildren(box);
+  state.favSpeakBtns = {};
+  var all = state.favs || [];
+  var q = trimText(state.favSearch).toLowerCase();
+  var qn = normMatch(q);
+  var list = [];
+  for (var i = 0; i < all.length; i++) {
+    var f = all[i];
+    if (q) {
+      var hay = (f.origText + " " + f.transText + " " + (f.reading || "")).toLowerCase();
+      var hit = hay.indexOf(q) >= 0;
+      if (!hit && qn && normMatch(f.origText + " " + f.transText).indexOf(qn) >= 0) hit = true;
+      if (!hit) continue;
+    }
+    list.push(f);
+  }
+  if (!list.length) box.appendChild(mk("div", "empty-card", all.length ? T.favEmptySearch : T.favEmpty));
+  for (var j = 0; j < list.length; j++) box.appendChild(buildFavItem(list[j]));
+  var sub = el("glSubFavs");
+  if (sub) sub.textContent = T.favTab + " (" + all.length + ")";
+  if (state.glSub === "favs") {
+    var ct = T.favCountPrefix + all.length + T.favCountSuffix;
+    if (q) ct += T.glShown + list.length + T.glCountSuffix;
+    el("glCount").textContent = ct;
+  }
+}
+function setGlSub(sub) {
+  state.glSub = (sub === "favs") ? "favs" : "glossary";
+  var isFav = state.glSub === "favs";
+  setPressed("glSubGlossary", !isFav);
+  setPressed("glSubFavs", isFav);
+  el("glActions").hidden = isFav;
+  el("glCats").hidden = isFav;
+  el("glList").hidden = isFav;
+  el("favList").hidden = !isFav;
+  el("glSettingsCard").hidden = isFav;
+  el("glSearch").placeholder = isFav ? T.favSearch : T.glSearch;
+  el("glSearch").value = isFav ? state.favSearch : state.glSearch;
+  if (isFav) renderFavs();
+  else renderGlossary();
 }
 
 /* ── 화면 전환 · 모드 ── */
@@ -4056,7 +4467,7 @@ function setView(v, silent) {
   if (v === "glossary") {
     if (state.wantListen) stopMic();
     clearInterim();
-    renderGlossary();
+    setGlSub(state.glSub);
   } else {
     if (v === "room" && prev !== "room") {
       state.roomMsgs = [];
@@ -4152,6 +4563,8 @@ function applyStaticText() {
   el("fNoteLabel").textContent = T.glNote;
   el("glSheetCancel").textContent = T.cancel;
   el("glSheetSave").textContent = T.save;
+  el("glSubGlossary").textContent = T.tabGlossary;
+  el("glSubFavs").textContent = T.favTab + " (" + (state.favs || []).length + ")";
   el("importTitle").textContent = T.glImportTitle;
   el("importAddOnly").textContent = T.glImportAddOnly;
   el("importOverwrite").textContent = T.glImportOverwrite;
@@ -4303,7 +4716,12 @@ function bindEvents() {
     if (e.target === el("bigModal")) closeBig();
   });
 
-  el("glSearch").addEventListener("input", function () { state.glSearch = el("glSearch").value; renderGlossary(); });
+  el("glSearch").addEventListener("input", function () {
+    if (state.glSub === "favs") { state.favSearch = el("glSearch").value; renderFavs(); }
+    else { state.glSearch = el("glSearch").value; renderGlossary(); }
+  });
+  el("glSubGlossary").addEventListener("click", function () { setGlSub("glossary"); });
+  el("glSubFavs").addEventListener("click", function () { setGlSub("favs"); });
   el("btnGlAdd").addEventListener("click", function () { openGlSheet(null); });
   el("btnGlReset").addEventListener("click", function () { state.confirmResetGl = true; renderGlossary(); });
   el("btnGlExport").addEventListener("click", doExport);
@@ -4328,6 +4746,7 @@ function bindEvents() {
     state.showPron = !!el("setShowPron").checked;
     lsSet("dual-talk:showPron", state.showPron ? "1" : "0");
     renderAll({ keepScroll: true });
+    if (state.glSub === "favs") renderFavs();
   });
   el("setCancelPrev").addEventListener("change", function () {
     state.cancelPrev = !!el("setCancelPrev").checked;
@@ -4346,6 +4765,8 @@ function bindEvents() {
 function init() {
   loadGlossaryState();
   loadSolo();
+  var favsExisted = loadFavs();
+  if (!favsExisted) migrateFavsFromSolo();
   fillSelect(srcSelect, src, T.mine);
   fillSelect(dstSelect, dst, T.partner);
   applyStaticText();

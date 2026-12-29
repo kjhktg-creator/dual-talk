@@ -96,7 +96,7 @@ function makeDom(search, opts = {}) {
     execCommand() { return true; },
     _handlers: {},
   };
-  const store = makeStore();
+  const store = opts.store || makeStore();
   const window = {
     document,
     location: { origin: 'https://dual-talk.test', search, href: 'https://dual-talk.test/' + search, protocol: 'https:', hostname: 'dual-talk.test' },
@@ -307,10 +307,10 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.equal(posted.body.text, '안녕하세요');
   assert.equal(posted.body.srcLang, 'ko');
   assert.equal(posted.body.dstLang, 'vi');
-  assert.equal(posted.body.glossary.length, 70);
+  assert.equal(posted.body.glossary.length, 129);
   assert.equal(el('msgInput').value, '');
   assert.equal(el('chatList').querySelectorAll('.msg-row').length, 1);
-  ok('전송: POST /api/send?room=… 본문(용어집 70개 포함)·응답 반영·입력창 비움');
+  ok('전송: POST /api/send?room=… 본문(용어집 129개 포함)·응답 반영·입력창 비움');
 }
 
 // 7. QR 공유 → 상대용 링크(role=guest, 언어 반전)
@@ -395,7 +395,7 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.equal(calls[0].mode, 'auto');
   assert.equal(calls[0].srcLang, 'ko');
   assert.equal(calls[0].dstLang, 'vi');
-  assert.equal(calls[0].glossary.length, 70);
+  assert.equal(calls[0].glossary.length, 129);
   const rows = el('chatList').querySelectorAll('.msg-row');
   assert.equal(rows.length, 1);
   assert.equal(rows[0].querySelector('.trans-text').textContent, 'Bao nhiêu tiền?');
@@ -489,18 +489,18 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   ok('크게 보여주기: 전체 화면 모달 · 180° 회전 · 🔊 듣기 · 닫기');
 }
 
-// 14. 용어집: 70개 기본 내장 · 검색 · 추가/저장(localStorage) · 삭제
+// 14. 용어집: 129개 기본 내장 · 검색 · 추가/저장(localStorage) · 삭제
 {
   const { el, store } = boot('?');
   el('tabGlossary').fire('click');
   assert.equal(el('glossaryPanel').hidden, false);
   assert.equal(el('chatList').hidden, true);
-  assert.equal(el('glCount').textContent, '총 70개');
-  assert.equal(el('glList').children.length, 70);
+  assert.equal(el('glCount').textContent, '총 129개');
+  assert.equal(el('glList').children.length, 129);
   // 검색
   el('glSearch').value = '주차';
   el('glSearch').fire('input');
-  assert.ok(el('glList').children.length >= 1 && el('glList').children.length < 70);
+  assert.ok(el('glList').children.length >= 1 && el('glList').children.length < 129);
   assert.match(el('glList').children[0].textContent, /gửi xe|주차/);
   // 새 용어 추가
   el('btnGlAdd').fire('click');
@@ -515,9 +515,9 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.ok(store.getItem('dual-talk:gl_idx'), '용어집 오버라이드 인덱스 저장');
   el('glSearch').value = '';
   el('glSearch').fire('input');
-  assert.equal(el('glCount').textContent, '총 71개');
-  assert.equal(el('glList').children.length, 71);
-  ok('용어집: 70개 기본 내장 · 검색 · 새 용어 저장(localStorage 유지)');
+  assert.equal(el('glCount').textContent, '총 130개');
+  assert.equal(el('glList').children.length, 130);
+  ok('용어집: 129개 기본 내장 · 검색 · 새 용어 저장(localStorage 유지)');
 }
 
 // 15. 실시간 마이크: 중간 인식(흐리게) → 확정 조각은 버퍼에 모았다가 침묵 2.2초 뒤 한 문장 번역, 계속 듣기는 1.8초마다 전송, 권한/네트워크 안내
@@ -712,14 +712,14 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   item.querySelectorAll('.btn').find((b) => b.textContent === '삭제').fire('click');
   item = el('glList').children[0];
   item.querySelectorAll('.btn').find((b) => b.textContent === '삭제').fire('click');
-  assert.equal(el('glList').children.length, 69);
+  assert.equal(el('glList').children.length, 128);
   assert.equal(el('btnGlReset').hidden, false);
   // 기본값 복원
   el('btnGlReset').fire('click');
   const resetBtn = el('glList').children[0].querySelectorAll('.btn').find((b) => b.textContent === '기본값 복원');
   assert.ok(resetBtn, '기본값 복원 확인 버튼');
   resetBtn.fire('click');
-  assert.equal(el('glList').children.length, 70);
+  assert.equal(el('glList').children.length, 129);
   // 수정
   item = el('glList').children[0];
   item.querySelectorAll('.btn').find((b) => b.textContent === '수정').fire('click');
@@ -754,8 +754,8 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   assert.match(el('importSummary').textContent, /겹치는 항목 1개/);
   el('importAddOnly').fire('click');
   assert.equal(el('importSheet').hidden, true);
-  assert.match(el('glCount').textContent, /총 71개/);
-  ok('용어집 JSON 가져오기: 겹침 감지 + 새 항목만 추가(70→71)');
+  assert.match(el('glCount').textContent, /총 130개/);
+  ok('용어집 JSON 가져오기: 겹침 감지 + 새 항목만 추가(129→130)');
 }
 
 // 22. 즐겨찾기 · 복사 · 듣기 토글(단일 큐)
@@ -1163,6 +1163,120 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   chips[3].fire('click');
   assert.equal(el('msgInput').value, '네, 알겠어요');
   ok('클라이언트 자체 매칭: 월세·관리비 4개 칩 렌더 + 클릭 시 입력창 채움');
+}
+
+
+// 34. ★ 즐겨찾기 모아보기: 담기(전용 키 저장)·비우기 후 유지·검색·크게 보기·복사·해제·빈 상태
+{
+  const { el, store } = boot('?view=solo', async () => { throw new Error('offline'); }, { speech: true });
+  // 오프라인 폴백 말풍선: '락쟈 가는 길' → 'Rạch Giá 가는 길'
+  el('msgInput').value = '락쟈 가는 길';
+  el('sendBtn').fire('click');
+  await flushAll();
+  let row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.ok(row);
+  assert.match(row.textContent, /Rạch Giá/);
+  // ☆ 클릭 → 즐겨찾기 전용 키(dual_talk_favs_v1)에 스냅숏 저장
+  row.querySelectorAll('.act-btn').find((b) => b.textContent === '☆').fire('click');
+  let favs = JSON.parse(store.getItem('dual_talk_favs_v1'));
+  assert.equal(favs.length, 1);
+  assert.equal(favs[0].origText, '락쟈 가는 길');
+  assert.match(favs[0].transText, /Rạch Giá/);
+  assert.ok(favs[0].reading, '읽기 보조(남부 독음) 저장');
+  assert.ok(favs[0].createdAt, '날짜 저장');
+  // 비우기(두 번) → 대화만 지워지고 즐겨찾기는 남는다
+  el('clearBtn').fire('click');
+  el('clearBtn').fire('click');
+  assert.equal(el('chatList').querySelectorAll('.msg-row').length, 0);
+  assert.equal(JSON.parse(store.getItem('dual_talk_favs_v1')).length, 1);
+  // 용어집 탭 → ★ 즐겨찾기 서브탭 (세로 공간 추가 없음: 같은 패널 안)
+  el('tabGlossary').fire('click');
+  assert.equal(el('glossaryPanel').hidden, false);
+  assert.equal(el('glSubGlossary').getAttribute('aria-pressed'), 'true');
+  el('glSubFavs').fire('click');
+  assert.equal(el('glSubFavs').getAttribute('aria-pressed'), 'true');
+  assert.equal(el('glList').hidden, true);
+  assert.equal(el('favList').hidden, false);
+  assert.equal(el('glActions').hidden, true);
+  assert.equal(el('glSettingsCard').hidden, true);
+  assert.equal(el('favList').children.length, 1);
+  const item = el('favList').children[0];
+  assert.match(item.textContent, /락쟈 가는 길/);
+  assert.match(item.textContent, /Rạch Giá/);
+  assert.match(item.textContent, /읽기 보조/);
+  assert.match(item.textContent, /\d{4}-\d{2}-\d{2}/);
+  const btns = item.querySelectorAll('.act-btn');
+  assert.ok(btns.some((b) => /듣기/.test(b.textContent)), '듣기 버튼');
+  assert.ok(btns.some((b) => b.textContent === '복사'), '복사 버튼');
+  assert.ok(btns.some((b) => /^크게 보/.test(b.textContent)), '크게 보기 버튼');
+  assert.ok(btns.some((b) => /해제/.test(b.textContent)), '★ 해제 버튼');
+  // 검색
+  el('glSearch').value = '없는말';
+  el('glSearch').fire('input');
+  assert.match(el('favList').children[0].textContent, /찾는 즐겨찾기가 없어요/);
+  el('glSearch').value = '락쟈';
+  el('glSearch').fire('input');
+  assert.equal(el('favList').children.length, 1);
+  el('glSearch').value = '';
+  el('glSearch').fire('input');
+  // 크게 보기(즐겨찾기 항목)
+  el('favList').children[0].querySelectorAll('.act-btn').find((b) => /^크게 보/.test(b.textContent)).fire('click');
+  assert.equal(el('bigModal').className.indexOf('open') >= 0, true);
+  assert.match(el('bigTrans').textContent, /Rạch Giá/);
+  el('bigClose').fire('click');
+  // 복사
+  el('favList').children[0].querySelectorAll('.act-btn').find((b) => b.textContent === '복사').fire('click');
+  await flushAll();
+  assert.match(el('toast').textContent, /복사/);
+  // ★ 해제 → 목록·저장소에서 제거 + 빈 상태
+  el('favList').children[0].querySelectorAll('.act-btn').find((b) => /해제/.test(b.textContent)).fire('click');
+  assert.equal(JSON.parse(store.getItem('dual_talk_favs_v1')).length, 0);
+  assert.match(el('favList').children[0].textContent, /아직 즐겨찾기가 없어요/);
+  assert.match(el('glSubFavs').textContent, /\(0\)/);
+  // 용어집 서브탭으로 돌아오면 원래 용어집 목록
+  el('glSubGlossary').fire('click');
+  assert.equal(el('favList').hidden, true);
+  assert.equal(el('glList').hidden, false);
+  assert.equal(el('glList').children.length, 129);
+  ok('★ 즐겨찾기 모아보기: 전용 키 저장·비우기 후 유지·검색·크게 보기·복사·해제·빈 상태');
+}
+
+// 35. 최초 로드 시 기존 m.fav===true 말풍선을 즐겨찾기 전용 키로 자동 이전
+{
+  const store = makeStore();
+  const legacy = [{ id: 'm1', ts: Date.now(), createdAt: new Date().toISOString(), srcLang: 'ko', dstLang: 'vi', origText: '주차', transText: 'gửi xe', reading: '궤 세', readingOf: 'translation', engine: 'glossary', note: '', hints: [], corrections: [], suggestions: [], fav: true, translated: true }];
+  store.setItem('dual-talk:solo', JSON.stringify(legacy));
+  const { el, store: s2 } = boot('?view=solo', EMPTY_FETCH, { store });
+  const favs = JSON.parse(s2.getItem('dual_talk_favs_v1'));
+  assert.equal(favs.length, 1);
+  assert.equal(favs[0].origText, '주차');
+  assert.equal(favs[0].srcKey, 'sm1');
+  assert.equal(favs[0].room, '');
+  el('tabGlossary').fire('click');
+  el('glSubFavs').fire('click');
+  assert.equal(el('favList').children.length, 1);
+  assert.equal(el('glSubFavs').textContent, '★ 즐겨찾기 (1)');
+  ok('첫 로드 시 기존 즐겨찾기 말풍선 자동 이전(m.fav → dual_talk_favs_v1)');
+}
+
+// 36. 클라이언트 오프라인 폴백에서도 지역명 변형 치환(푸꾸엉→Phú Cường·소피아 센터→Sophia Center, Rạch Giá→락자)
+{
+  const { el } = boot('?view=solo', async () => { throw new Error('offline'); });
+  el('modeKoVi').fire('click');
+  el('msgInput').value = '푸꾸엉 소피아 센터 가 주세요';
+  el('sendBtn').fire('click');
+  await flushAll();
+  const row = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.match(row.textContent, /Phú Cường/);
+  assert.match(row.textContent, /Sophia Center/);
+  assert.ok(!/Phú Quốc/.test(row.textContent), '푸꾸엉을 Phú Quốc로 잘못 번역하지 않는다');
+  el('modeViKo').fire('click');
+  el('msgInput').value = 'Đi Rạch Giá bao lâu?';
+  el('sendBtn').fire('click');
+  await flushAll();
+  const row2 = el('chatList').querySelectorAll('.msg-row')[0];
+  assert.match(row2.textContent, /락자/);
+  ok('클라이언트 오프라인 폴백 지역명: 푸꾸엉→Phú Cường · 소피아 센터→Sophia Center · Rạch Giá→락자');
 }
 
 console.log('\n' + pass + ' client tests passed');

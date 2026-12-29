@@ -242,10 +242,10 @@ function gtxJson(text) {
   return JSON.stringify([[[text, 'src', null, null, 10]], null, 'ko']);
 }
 
-// 15. GET / → 새 UI 요소(마이크·계속 듣기·추천답변·크게 보여주기·용어집) + 기본 용어집 70개 주입 + 버전 헤더
+// 15. GET / → 새 UI 요소(마이크·계속 듣기·추천답변·크게 보여주기·용어집·즐겨찾기) + 기본 용어집 129개 주입 + 버전 헤더
 {
   const { res, text } = await call('/');
-  assert.equal(res.headers.get('x-dual-talk-version'), '2.2.1');
+  assert.equal(res.headers.get('x-dual-talk-version'), '2.2.2');
   for (const marker of ['id="tabSolo"', 'id="tabRoom"', 'id="tabGlossary"', 'id="listenContBtn"', 'id="micLangSel"',
     'id="modeAuto"', 'id="modeKoVi"', 'id="modeViKo"', 'id="replyChips"', 'id="bigRotate"', 'id="bigSpeak"',
     'id="interimBar"', 'id="jumpNew"', 'id="glossaryPanel"', 'id="glList"', 'id="btnGlExport"', 'id="btnGlImport"',
@@ -255,16 +255,16 @@ function gtxJson(text) {
   assert.ok(!text.includes('/*__GLOSSARY_JSON__*/'), 'placeholder replaced');
   const m = text.match(/var EMBEDDED_GLOSSARY = (\[.*?\]);\n/);
   assert.ok(m, 'glossary injected');
-  assert.equal(JSON.parse(m[1]).length, 70);
-  ok('GET / → 새 UI 요소 + 기본 용어집 70개 주입 + 버전 헤더');
+  assert.equal(JSON.parse(m[1]).length, 129);
+  ok('GET / → 새 UI 요소 + 기본 용어집 129개 주입 + 버전 헤더');
 }
 
 // 16. /api/health · manifest · icon
 {
   const h = await call('/api/health');
   assert.equal(h.body.ok, true);
-  assert.equal(h.body.version, '2.2.1');
-  assert.equal(h.body.glossary_count, 70);
+  assert.equal(h.body.version, '2.2.2');
+  assert.equal(h.body.glossary_count, 129);
   const mf = await call('/manifest.webmanifest');
   assert.match(mf.res.headers.get('content-type'), /manifest\+json/);
   assert.equal(JSON.parse(mf.text).display, 'standalone');
@@ -512,6 +512,110 @@ function gtxJson(text) {
   const u = await post('/api/update?room=SUG4', { id, patch: { suggestions: four.concat([{ ko: 'x', vi: 'y', tag: 'z' }]) } });
   assert.equal(u.body.message.suggestions.length, 4);
   ok('/api/update: 추천답변 4개까지 저장');
+}
+
+
+// ── v2.2.2: ★ 즐겨찾기 UI + 베트남 지역명 인식·번역 강화 ───────────────────────────
+
+// 29. GET / → 즐겨찾기 서브탭·전용 저장 키·지역명 분류
+{
+  const { text } = await call('/');
+  for (const marker of ['id="glSubGlossary"', 'id="glSubFavs"', 'id="favList"', 'dual_talk_favs_v1', '지역명']) {
+    assert.ok(text.includes(marker), 'HTML missing ' + marker);
+  }
+  ok('GET / → 용어집 내부 ★ 즐겨찾기 서브탭·dual_talk_favs_v1·지역명 분류');
+}
+
+// 30. 한→베 지역명: 번역 전에 한글 변형(락쟈·푸꾸엉 등)을 표준 베트남어 지명으로 치환
+{
+  const realFetch = globalThis.fetch;
+  let sentQ = '';
+  globalThis.fetch = async (url) => {
+    sentQ = decodeURIComponent(String(url));
+    if (sentQ.includes('translate.googleapis.com')) {
+      if (sentQ.includes('Rạch Giá 가는 길')) return new Response(gtxJson('Chỉ đường đến Rạch Giá'), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (sentQ.includes('Phú Cường Sophia Center')) return new Response(gtxJson('Hãy đến Phú Cường Sophia Center'), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (sentQ.includes('Cần Thơ Bến Ninh Kiều')) return new Response(gtxJson('Cần Thơ Bến Ninh Kiều'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected ' + sentQ);
+  };
+  const r1 = await post('/api/translate', { text: '락쟈 가는 길', mode: 'ko2vi' });
+  assert.ok(sentQ.includes('q=Rạch Giá 가는 길'), '락쟈 → Rạch Giá 치환 후 번역: ' + sentQ);
+  assert.equal(r1.body.translation, 'Chỉ đường đến Rạch Giá');
+  assert.ok(r1.body.corrections.some((c) => c.from === '락쟈' && c.to === 'Rạch Giá'));
+  assert.ok(r1.body.hints.some((h) => h.term === '락쟈' && h.prefer === 'Rạch Giá'));
+
+  const r2 = await post('/api/translate', { text: '푸꾸엉 소피아 센터 가 주세요', mode: 'ko2vi' });
+  assert.ok(sentQ.includes('Phú Cường Sophia Center 가 주세요'), sentQ);
+  assert.equal(r2.body.translation, 'Hãy đến Phú Cường Sophia Center');
+  assert.ok(!/Phú Quốc/.test(r2.body.translation));
+  assert.ok(r2.body.corrections.some((c) => c.from === '푸꾸엉' && c.to === 'Phú Cường'));
+  assert.ok(r2.body.corrections.some((c) => c.from === '소피아 센터' && c.to === 'Sophia Center'));
+
+  const r3 = await post('/api/translate', { text: '껀터 닌끼에우 선착장', mode: 'ko2vi' });
+  assert.ok(sentQ.includes('Cần Thơ Bến Ninh Kiều'), sentQ);
+  assert.match(r3.body.translation, /Cần Thơ/);
+  assert.match(r3.body.translation, /Bến Ninh Kiều/);
+  globalThis.fetch = realFetch;
+  ok('한→베 지역명: 락쟈→Rạch Giá · 푸꾸엉→Phú Cường · 소피아 센터→Sophia Center · 껀터 닌끼에우 선착장→Cần Thơ Bến Ninh Kiều');
+}
+
+// 31. 베→한 지역명: 자리표시자로 지켜 두었다가 자연스러운 한글 지명으로 복원
+{
+  const realFetch = globalThis.fetch;
+  let sentQ = '';
+  globalThis.fetch = async (url) => {
+    sentQ = decodeURIComponent(String(url));
+    if (sentQ.includes('translate.googleapis.com')) {
+      if (sentQ.includes('Đi __PLACE0__ bao lâu?')) return new Response(gtxJson('__PLACE0__까지 가는데 얼마나 걸리나요?'), { status: 200, headers: { 'content-type': 'application/json' } });
+      if (sentQ.includes('Từ __PLACE0__ đến __PLACE1__ bao xa?')) return new Response(gtxJson('__PLACE0__에서 __PLACE1__까지의 거리는 얼마나 되나요?'), { status: 200, headers: { 'content-type': 'application/json' } });
+    }
+    throw new Error('unexpected ' + sentQ);
+  };
+  const r1 = await post('/api/translate', { text: 'Đi Rạch Giá bao lâu?', mode: 'vi2ko' });
+  assert.ok(sentQ.includes('Đi __PLACE0__ bao lâu?'), sentQ);
+  assert.equal(r1.body.translation, '락자까지 가는데 얼마나 걸리나요?');
+  assert.ok(r1.body.corrections.some((c) => c.from === 'Rạch Giá' && c.to === '락자'));
+  assert.ok(r1.body.hints.some((h) => h.term === 'Rạch Giá' && h.prefer === '락자'));
+
+  const r2 = await post('/api/translate', { text: 'Từ Rạch Giá đến Cần Thơ bao xa?', mode: 'vi2ko' });
+  assert.equal(r2.body.translation, '락자에서 껀터까지의 거리는 얼마나 되나요?');
+  globalThis.fetch = realFetch;
+  ok('베→한 지역명: Rạch Giá→락자 · Cần Thơ→껀터 (자리표시자 보호 후 복원)');
+}
+
+// 32. 지역명 변형 완전 일치(번역 호출 없음) + 성조 없는 표기
+{
+  const realFetch = globalThis.fetch;
+  let called = 0;
+  globalThis.fetch = async () => { called++; throw new Error('should not be called'); };
+  const r1 = await post('/api/translate', { text: '락쟈', mode: 'ko2vi' });
+  assert.equal(r1.body.engine, 'glossary');
+  assert.equal(r1.body.translation, 'Rạch Giá');
+  const r2 = await post('/api/translate', { text: 'Rach Gia', mode: 'vi2ko' });
+  assert.equal(r2.body.engine, 'glossary');
+  assert.equal(r2.body.translation, '락자');
+  const r3 = await post('/api/translate', { text: '푸꾸엉', mode: 'ko2vi' });
+  assert.equal(r3.body.translation, 'Phú Cường');
+  globalThis.fetch = realFetch;
+  assert.equal(called, 0);
+  ok('지역명 변형 완전 일치: 락쟈→Rạch Giá · Rach Gia→락자 · 푸꾸엉→Phú Cường (번역 호출 0회)');
+}
+
+// 33. 오프라인 폴백에서도 지역명 변형 치환 + 기본 용어집 지역명 59개
+{
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response('blocked', { status: 503 });
+  const r1 = await post('/api/translate', { text: '락쟈 가는 길', mode: 'ko2vi' });
+  assert.match(r1.body.translation, /Rạch Giá/);
+  const r2 = await post('/api/translate', { text: 'Đi Rạch Giá', mode: 'vi2ko' });
+  assert.match(r2.body.translation, /락자/);
+  globalThis.fetch = realFetch;
+  const h = await call('/api/health');
+  assert.equal(h.body.glossary_count, 129);
+  const { DEFAULT_GLOSSARY } = await import('../src/glossary.js');
+  assert.equal(DEFAULT_GLOSSARY.filter((g) => g.cat === '지역명').length, 59);
+  ok('오프라인 폴백 지역명 치환 + 기본 용어집 129개(지역명 59개)');
 }
 
 console.log('\n' + passed + ' tests passed');

@@ -10,6 +10,8 @@ import {
   glossaryHints,
   glossaryPostCorrect,
   offlineTranslate,
+  placeNamePrep,
+  placeNameRestore,
   buildReading,
   buildSuggestions,
   engineLabel,
@@ -18,14 +20,14 @@ import {
   READING_NOTE,
 } from './engine.js';
 
-const APP_VERSION = '2.2.1';
+const APP_VERSION = '2.2.2';
 const MAX_MESSAGES = 200;   // 방마다 보관하는 최근 메시지 수
 const MAX_TEXT = 1000;      // 한 메시지 최대 글자 수
 const IDLE_TTL_MS = 24 * 60 * 60 * 1000; // 마지막 대화 후 24시간이 지나면 방 기록 자동 삭제
 const ROOM_RE = /^[A-Z0-9]{4,12}$/;
 const LANG_RE = /^[a-zA-Z]{2,3}(-[a-zA-Z]{2,4})?$/;
 
-// 기본 용어집 70개를 화면(HTML) 안의 자리표시자에 넣어서 서빙한다.
+// 기본 용어집 129개(남부 용어 70 + 베트남 지역명 59)를 화면(HTML) 안의 자리표시자에 넣어서 서빙한다.
 const PAGE = HTML.replace('/*__GLOSSARY_JSON__*/', function () {
   return 'var EMBEDDED_GLOSSARY = ' + JSON.stringify(DEFAULT_GLOSSARY) + ';';
 });
@@ -185,13 +187,15 @@ async function translateCore(text, src, dst, env, glossaryIn, opts) {
       translated = true;
     } else {
       try {
-        const r = await translate(text, s, d, env);
-        transText = r.text;
+        // 지역명 변형(락쟈·푸꾸엉 등)은 번역 전에 표준 베트남어 지명으로 바꿔 넣는다.
+        const prep = placeNamePrep(text, s, d, eff);
+        const r = await translate(prep.text, s, d, env);
+        transText = placeNameRestore(r.text, prep.tokens);
         engine = 'online';
         translated = true;
         const pc = glossaryPostCorrect(transText, s, d, eff);
         transText = pc.text;
-        corrections = pc.corrections;
+        corrections = prep.corrections.concat(pc.corrections);
       } catch (err) {
         translateError = String((err && err.message) || err);
         const off = offlineTranslate(text, s, d, eff);

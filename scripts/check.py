@@ -28,8 +28,8 @@ if not gm:
     print("FAIL: glossary.js에서 DEFAULT_GLOSSARY를 찾지 못함")
     sys.exit(1)
 glossary = json.loads(gm.group(1))
-if len(glossary) != 70:
-    print("FAIL: 기본 용어집이 70개가 아님 ->", len(glossary))
+if len(glossary) != 129:
+    print("FAIL: 기본 용어집이 129개가 아님 ->", len(glossary))
     sys.exit(1)
 needle = "/*__GLOSSARY_JSON__*/"
 if needle not in html_out:
@@ -78,6 +78,7 @@ for need in [
     'id="bigRotate"', 'id="bigSpeak"', 'id="interimBar"', 'id="jumpNew"', 'id="glossaryPanel"',
     'id="glList"', 'id="glSearch"', 'id="btnGlExport"', 'id="btnGlImport"', 'id="glSheet"',
     'viewport-fit=cover', 'env(safe-area-inset-bottom)', 'manifest.webmanifest',
+    'id="glSubGlossary"', 'id="glSubFavs"', 'id="favList"', 'dual_talk_favs_v1', '지역명',
     'SpeechRecognition', 'webkitSpeechRecognition', 'speechSynthesis', 'localStorage',
 ]:
     if need not in html_out:

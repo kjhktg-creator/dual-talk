@@ -1,7 +1,7 @@
 # dual-talk — QR 2인 통역 + 혼자/대면 실시간 마이크 통역 (보글형)
 
 앱 설치 없이 **QR만 찍으면** 두 사람이 각자 자기 언어로 말하고, 상대에게는 그 언어로 번역되어 전달되는 1:1 통역 웹앱입니다.
-여기에 **대표님이 혼자·대면으로 바로 쓰는 보글형 실시간 듣기·통역 모드**와 `ATE-pocket · 피클`의 핵심 기능(남부 독음·추천답변·크게 보여주기·남부 용어집 70개)을 합쳤습니다.
+여기에 **대표님이 혼자·대면으로 바로 쓰는 보글형 실시간 듣기·통역 모드**와 `ATE-pocket · 피클`의 핵심 기능(남부 독음·추천답변·크게 보여주기·남부 용어집 129개(남부 용어 70 + 베트남 지역명 59))을 합쳤습니다.
 Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서도 동작합니다.
 
 ```
@@ -15,7 +15,7 @@ Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서�
 | --- | --- |
 | 🎙️ **혼자/대면** (기본) | 한 폰을 마주 보고 쓰는 실시간 듣기·통역. 큰 마이크 버튼으로 말하면 말하는 동안 글자가 실시간으로 쌓이고, 다 말하고 약 2초(계속 듣기는 1.8초) 멈추면 한 문장으로 합쳐 번역·말풍선. 로그인·방 없이 이 브라우저(localStorage)에만 저장 |
 | 👥 **QR 2인 방** | 기존 QR 초대 2인 대화방. 상대가 QR을 찍어 들어오면 1초마다 새 메시지 동기화(Cloudflare Durable Object, 최대 200개 · 24시간 후 자동 삭제) |
-| 📚 **용어집** | 남부 베트남어 기본 용어집 70개 + 추가·수정·삭제 + JSON 내보내기/가져오기 + 설정(읽기 보조·이전 재생 취소) |
+| 📚 **용어집** | 남부 베트남어 기본 용어집 129개(남부 용어 70 + 베트남 지역명 59) + 추가·수정·삭제 + JSON 내보내기/가져오기 + 설정(읽기 보조·이전 재생 취소). 같은 탭 안에 **`📚 용어집 | ★ 즐겨찾기 (N)` 서브탭** — 메인 채팅 화면 세로 높이는 그대로 |
 
 ## 혼자/대면 모드 사용법
 
@@ -47,7 +47,9 @@ Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서�
 | 크게 보여주기 | 고대비 검은 바탕/흰 글씨 전체 화면 + `180° 회전` + `🔊 듣기` + 닫기 |
 | 남부 한글 독음 | `읽기 보조` 라벨로 표시. 남부 기준 1음절 압축·예사소리 규칙(`vietToHangul`) |
 | 말풍선 동작 | 수정(용어집에 추가 체크), 재번역, 복사, 즐겨찾기, 삭제 없음. 온라인 보정 시 기존 번역을 덮어쓰지 않고 `보정 제안` 배지 + 적용/닫기 |
-| 남부 용어집 70개 | 락자 생활·산부인과·식당 주의·쇼핑·이동·인사. 추가·수정·삭제, 번역 전 힌트 + 번역 후 표시 교정(`rau mùi→ngò`, `đắt→mắc`, `nghìn→ngàn`, `đỗ xe→gửi xe`, `ảnh→hình` 등), localStorage 저장(로드 시 덮어쓰기 금지), JSON 내보내기/가져오기(충돌 시 유지/덮어쓰기 선택) |
+| ★ 즐겨찾기 모아보기 | 말풍선의 `☆ → ★`는 대화 목록과 별도인 전용 키 `dual_talk_favs_v1`(localStorage)에 원문·번역문·독음·날짜를 통째로 저장 → **`비우기`를 눌러도 즐겨찾기는 남는다**. `📚 용어집` 탭 안의 `★ 즐겨찾기 (N)` 서브탭에서 목록·검색(원문·번역·독음)·`🔊 듣기`·`복사`·`크게 보기`·`★ 해제`. 업데이트 전에 `m.fav === true`였던 말풍선은 첫 로드 때 자동 이전 |
+| 베트남 지역명 59개 | 락자·푸꾸엉·껀터·소피아 센터·혼선섬·하티엔·안장·끼엔장·닌끼에우 선착장·카라 리버 파크·호치민·푸꾸옥·나트랑·다낭·하노이 등 주요 지명 + 대표님 생활권 지명. 한글 변형·음성인식 오타(`락쟈·라치자·푸끄엉·껀떠·닌키에우` 등)를 **번역 전에 표준 베트남어 지명(성조 포함)으로 치환**하고, 베→한은 베트남어 지명을 자리표시자로 지켜 두었다가 **자연스러운 한글 지명(`락자·푸꾸엉·껀터`)**으로 복원. 성조 없는 `Rach Gia`도 인식 |
+| 남부 용어집 129개(남부 용어 70 + 베트남 지역명 59) | 락자 생활·산부인과·식당 주의·쇼핑·이동·인사. 추가·수정·삭제, 번역 전 힌트 + 번역 후 표시 교정(`rau mùi→ngò`, `đắt→mắc`, `nghìn→ngàn`, `đỗ xe→gửi xe`, `ảnh→hình` 등), localStorage 저장(로드 시 덮어쓰기 금지), JSON 내보내기/가져오기(충돌 시 유지/덮어쓰기 선택) |
 | 번역 폴백 | 용어집 완전 일치 → Google gtx → Google dict-chrome-ex → Workers AI(m2m100) → MyMemory → 오프라인 용어집 조합(스스로도 실패 시 클라이언트에서 용어집 조합) |
 | QR 초대 | 상대용 링크(`?role=guest&src=vi&dst=ko`)를 QR로 만들어 보여 줍니다. 링크 복사도 가능 |
 | 실시간 동기화 | 1초마다 새 메시지 확인 (Durable Object가 방별 저장, 200개 · 24시간) |
@@ -78,10 +80,10 @@ Cloudflare Workers + Durable Object 하나로 돌아가며, 무료 플랜에서�
 wrangler.jsonc        배포 설정 (Worker 이름, DO 바인딩 ROOMS, 마이그레이션, AI 바인딩)
 src/index.js          Worker 라우팅 + ChatRoom(Durable Object) + 번역 폴백 체인 + /api/translate
 src/engine.js         서버 번역 엔진: 남부 독음(vietToHangul)·언어 감지·용어집 힌트/표시 교정/오프라인 조합·추천답변
-src/glossary.js       남부 베트남어 기본 용어집 70개
+src/glossary.js       남부 베트남어 기본 용어집 129개
 src/ui.js             화면 한 장(HTML/CSS/클라이언트 JS) — Worker가 그대로 서빙
-test/worker.test.mjs  서버 로직 테스트 28개
-test/client.test.mjs  화면 로직 테스트 34개 (최소 DOM 구현으로 실행)
+test/worker.test.mjs  서버 로직 테스트 33개
+test/client.test.mjs  화면 로직 테스트 37개 (최소 DOM 구현으로 실행)
 scripts/check.py      HTML 추출 + 기본 용어집 주입 + JS 문법 검사 + 필수 요소 점검
 scripts/preview_server.py  wrangler 없이 화면만 확인하는 미리보기 서버(python3 scripts/preview_server.py 8766)
 ```
@@ -90,7 +92,7 @@ scripts/preview_server.py  wrangler 없이 화면만 확인하는 미리보기 �
 
 | 메서드 | 경로 | 설명 |
 | --- | --- | --- |
-| GET | `/` | 화면 (기본 용어집 70개가 `EMBEDDED_GLOSSARY`로 주입됨) |
+| GET | `/` | 화면 (기본 용어집 129개가 `EMBEDDED_GLOSSARY`로 주입됨) |
 | GET | `/api/health` | `{ ok, app, version, glossary_count, engines }` |
 | GET | `/manifest.webmanifest` · `/icon.svg` | 홈 화면 추가용 매니페스트·아이콘 |
 | POST | `/api/translate` | 혼자/대면 모드용 번역(저장 없음). `{ text, mode: 'auto'\|'ko2vi'\|'vi2ko', srcLang?, dstLang?, glossary?, prev_engine?, force_suggestion? }` → `{ translation, engine, reading, reading_of, hints, corrections, suggestions, apply_as, suggestion, ... }` |

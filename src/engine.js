@@ -1465,7 +1465,9 @@ export function effectiveGlossary(items) {
       dir: dir,
       prio: prio,
       avoid: String(it.avoid == null ? '' : it.avoid).replace(/^\s+|\s+$/g, ''),
-      note: String(it.note == null ? '' : it.note)
+      note: String(it.note == null ? '' : it.note),
+      koAlt: String(it.koAlt == null ? '' : it.koAlt).replace(/^\s+|\s+$/g, ''),
+      viAlt: String(it.viAlt == null ? '' : it.viAlt).replace(/^\s+|\s+$/g, '')
     });
   }
   return out.length ? out : fallback();
@@ -1501,15 +1503,183 @@ function replaceViPhrase(text, oldPhrase, newPhrase) {
 export function glossaryExact(text, src, dst, glossary) {
   var n = normMatch(text);
   if (!n) return null;
+  var nl = n.replace(/ /g, '');
   var sorted = glossary.slice().sort(function (a, b) { return (a.prio || 2) - (b.prio || 2); });
   for (var i = 0; i < sorted.length; i++) {
     var g = sorted[i];
     if (!allowsDir(g, src)) continue;
     var a = (src === 'ko') ? g.ko : g.vi;
     var b = (src === 'ko') ? g.vi : g.ko;
-    if (a && b && normMatch(a) === n) return { entry: g, translation: b };
+    if (!a || !b) continue;
+    if (normMatch(a) === n) return { entry: g, translation: b };
+    // 지역명 한글 변형(락쟈·락 자 등)·성조 없는 표기 변형도 완전 일치로 본다
+    var alts = altTokens((src === 'ko') ? g.koAlt : g.viAlt);
+    for (var k = 0; k < alts.length; k++) {
+      var an = normMatch(alts[k]);
+      if (!an) continue;
+      if (an === n || an.replace(/ /g, '') === nl) return { entry: g, translation: b };
+    }
   }
   return null;
+}
+
+/* ── 베트남 지역명 보호/치환 ──────────────────────────────────────────
+   한국어→베트남어: 한글 지명 변형(락쟈·푸꾸엉 등)을 번역 전에 정확한 베트남어
+   지명(성조 포함, Rạch Giá·Phú Cường)으로 바꿔 넣어 번역문 자체가 올바른 지명을
+   쓰게 한다. 베트남어→한국어: 베트남어 지명(Rạch Giá·Rach Gia 등)을 번역 전
+   자리표시자(__PLACE0__)로 지켜 두었다가 번역 뒤 자연스러운 한글 지명(락자)으로
+   되돌린다. */
+var PLACE_CAT = '지역명';
+var PLACE_KO_PRE_SKIP = { '후에': true, '훼': true, '빈 통': true };
+
+export function altTokens(v) {
+  if (Array.isArray(v)) v = v.join(',');
+  return String(v == null ? '' : v).split(',').map(function (x) { return x.replace(/^\s+|\s+$/g, ''); })
+    .filter(function (x) { return !!x; });
+}
+
+function isPlaceEntry(g) { return !!g && g.cat === PLACE_CAT; }
+function koMainOf(g) { return String(g.ko || '').split('(')[0].replace(/^\s+|\s+$/g, ''); }
+// 베트남어 성조·고유 모음을 ASCII로 접는다(길이 1:1 유지) — Rạch Giá = Rach Gia = rach gia
+function asciiFold(s) {
+  var x = stripTones(s || '');
+  var out = '';
+  for (var i = 0; i < x.length; i++) {
+    var ch = x.charAt(i);
+    if (ch === 'ư') out += 'u';
+    else if (ch === 'ơ') out += 'o';
+    else if (ch === 'ă' || ch === 'â') out += 'a';
+    else if (ch === 'ê') out += 'e';
+    else if (ch === 'ô') out += 'o';
+    else if (ch === 'đ') out += 'd';
+    else out += ch;
+  }
+  return out.toLowerCase();
+}
+function viFoldTokens(s) { return asciiFold(s).replace(/[^a-z0-9]+/g, ' ').replace(/^\s+|\s+$/g, ''); }
+function hasRawViPhrase(text, phrase) {
+  if (!phrase) return false;
+  var re = new RegExp('(^|[^A-Za-z\\u00C0-\\u1EF9])' + escapeRe(phrase) + '(?=[^A-Za-z\\u00C0-\\u1EF9]|$)', 'i');
+  return re.test(String(text || ''));
+}
+
+function buildKoPlaceCands(glossary) {
+  var out = [];
+  for (var i = 0; i < glossary.length; i++) {
+    var g = glossary[i];
+    if (!isPlaceEntry(g) || !allowsDir(g, 'ko') || !g.vi) continue;
+    var vs = [koMainOf(g)].concat(altTokens(g.koAlt));
+    for (var v = 0; v < vs.length; v++) {
+      var variant = vs[v];
+      if (!variant || variant.length < 2 || PLACE_KO_PRE_SKIP[variant]) continue;
+      out.push({ variant: variant, to: g.vi, entry: g });
+    }
+  }
+  out.sort(function (a, b) { return b.variant.length - a.variant.length; });
+  return out;
+}
+
+function buildViPlaceCands(glossary) {
+  var out = [];
+  for (var i = 0; i < glossary.length; i++) {
+    var g = glossary[i];
+    if (!isPlaceEntry(g) || !allowsDir(g, 'vi') || !g.ko) continue;
+    var to = koMainOf(g) || g.ko;
+    var vs = [String(g.vi || '').replace(/^\s+|\s+$/g, '')].concat(altTokens(g.viAlt));
+    for (var v = 0; v < vs.length; v++) {
+      var raw = vs[v];
+      if (!raw) continue;
+      var nv = asciiFold(raw).replace(/^\s+|\s+$/g, '');
+      if (nv.length < 2) continue;
+      out.push({ nv: nv, to: to, raw: raw, entry: g });
+    }
+  }
+  out.sort(function (a, b) { return b.nv.length - a.nv.length; });
+  return out;
+}
+
+// 성조를 뗀 문자열에서 지명 후보를 찾는다(길이 1:1 유지). 단어 경계만 보고 겹침은 긴 쪽 우선.
+function findViPlaceMatches(text, cands) {
+  // asciiFold는 길이를 그대로 두므로 인덱스가 원문과 1:1로 대응한다
+  var nt = asciiFold(text);
+  var taken = {};
+  var matches = [];
+  for (var c = 0; c < cands.length; c++) {
+    var cd = cands[c];
+    var nv = cd.nv;
+    var from = 0;
+    while (from <= nt.length - nv.length) {
+      var idx = nt.indexOf(nv, from);
+      if (idx < 0) break;
+      var end = idx + nv.length;
+      var before = idx > 0 ? nt.charAt(idx - 1) : '';
+      var after = end < nt.length ? nt.charAt(end) : '';
+      var okB = !before || !/[a-z0-9]/.test(before) && before !== '_';
+      var okA = !after || !/[a-z0-9]/.test(after) && after !== '_';
+      var overlap = false;
+      for (var k = idx; k < end; k++) { if (taken[k]) { overlap = true; break; } }
+      if (okB && okA && !overlap) {
+        for (var k2 = idx; k2 < end; k2++) taken[k2] = true;
+        matches.push({ start: idx, end: end, to: cd.to, raw: text.slice(idx, end), entry: cd.entry });
+      }
+      from = idx + 1;
+    }
+  }
+  matches.sort(function (a, b) { return a.start - b.start; });
+  return matches;
+}
+
+// 번역 전 지명 보호/치환. ko→vi는 표준 베트남어 지명으로 바로 치환(자리표시자 없음),
+// vi→ko는 자리표시자 토큰으로 지켜 두었다가 번역 뒤 placeNameRestore로 되돌린다.
+export function placeNamePrep(text, src, dst, glossary) {
+  var res = { text: String(text == null ? '' : text), tokens: [], used: [], corrections: [] };
+  if (!res.text || !glossary || !glossary.length) return res;
+  if (src === 'ko' && dst === 'vi') {
+    var cands = buildKoPlaceCands(glossary);
+    var out = res.text;
+    for (var i = 0; i < cands.length; i++) {
+    var c = cands[i];
+    if (out.indexOf(c.variant) >= 0) {
+      out = out.split(c.variant).join(c.to);
+      res.corrections.push({ from: c.variant, to: c.to, id: c.entry.id });
+      res.used.push({ term: c.variant, prefer: c.to, id: c.entry.id });
+    }
+  }
+  res.text = out;
+  } else if (src === 'vi' && dst === 'ko') {
+    var cands2 = buildViPlaceCands(glossary);
+    var ms = findViPlaceMatches(res.text, cands2);
+    if (ms.length) {
+      var out2 = '';
+      var pos = 0;
+      for (var m = 0; m < ms.length; m++) {
+        var mt = ms[m];
+        out2 += res.text.slice(pos, mt.start);
+        var tok = '__PLACE' + m + '__';
+        out2 += tok;
+        res.tokens.push({ token: tok, to: mt.to, from: mt.raw, id: mt.entry.id });
+        res.corrections.push({ from: mt.raw, to: mt.to, id: mt.entry.id });
+        res.used.push({ term: mt.raw, prefer: mt.to, id: mt.entry.id });
+        pos = mt.end;
+      }
+      out2 += res.text.slice(pos);
+      res.text = out2;
+    }
+  }
+  return res;
+}
+
+export function placeNameRestore(text, tokens) {
+  var out = String(text == null ? '' : text);
+  if (!tokens || !tokens.length) return out;
+  for (var i = 0; i < tokens.length; i++) {
+    var t = tokens[i];
+    if (!t || !t.token) continue;
+    out = out.split(t.token).join(t.to);
+    out = out.split(t.token.toLowerCase()).join(t.to);
+    out = out.split(t.token.toUpperCase()).join(t.to);
+  }
+  return out;
 }
 
 export function glossaryHints(text, src, glossary, limit) {
@@ -1525,14 +1695,32 @@ export function glossaryHints(text, src, glossary, limit) {
       var raw = String(g.ko || '');
       var term = raw.split('(')[0].replace(/^\s+|\s+$/g, '');
       if (term.length < 2 || raw.indexOf('(') >= 0) continue;
-      if (koHay.indexOf(term.toLowerCase()) >= 0) {
-        out.push({ term: term, prefer: g.vi || '', note: g.note || '', id: g.id });
+      var hitKo = null;
+      if (!(isPlaceEntry(g) && PLACE_KO_PRE_SKIP[term]) && koHay.indexOf(term.toLowerCase()) >= 0) hitKo = term;
+      else {
+        var kalts = altTokens(g.koAlt);
+        for (var ka = 0; ka < kalts.length; ka++) {
+          if (kalts[ka].length >= 2 && koHay.indexOf(kalts[ka].toLowerCase()) >= 0) { hitKo = kalts[ka]; break; }
+        }
+      }
+      if (hitKo) {
+        out.push({ term: hitKo, prefer: g.vi || '', note: g.note || '', id: g.id });
       }
     } else {
-      var vt = normMatch(g.vi || '');
-      if (vt.length < 2) continue;
-      if (hasViPhrase(viHay, vt)) {
-        out.push({ term: g.vi || '', prefer: g.ko || '', note: g.note || '', id: g.id });
+      var hitVi = '';
+      var rawHayV = String(text || '');
+      var hayF = ' ' + viFoldTokens(text) + ' ';
+      var vcands = [String(g.vi || '')].concat(altTokens(g.viAlt));
+      var foldMin = isPlaceEntry(g) ? 3 : 5;
+      for (var vc = 0; vc < vcands.length; vc++) {
+        var candV = vcands[vc];
+        if (!candV) continue;
+        if (hasRawViPhrase(rawHayV, candV)) { hitVi = candV; break; }
+        var vcf = viFoldTokens(candV);
+        if (vcf.length >= foldMin && hayF.indexOf(' ' + vcf + ' ') >= 0) { hitVi = candV; break; }
+      }
+      if (hitVi) {
+        out.push({ term: hitVi, prefer: g.ko || '', note: g.note || '', id: g.id });
       }
     }
     if (out.length >= max) break;
@@ -1582,8 +1770,10 @@ export function glossaryPostCorrect(translation, src, dst, glossary) {
 export function offlineTranslate(text, src, dst, glossary) {
   var hit = glossaryExact(text, src, dst, glossary);
   if (hit) return { text: hit.translation, engine: 'glossary', note: '', used: [hit.entry] };
-  var out = text;
-  var used = [];
+  // 지역명 변형은 오프라인에서도 먼저 표준 지명으로 바꿔 둔다(락쟈→Rạch Giá, Rạch Giá→락자)
+  var prep = placeNamePrep(text, src, dst, glossary);
+  var out = prep.text;
+  var used = prep.used.slice();
   if (src === 'ko') {
     var koList = glossary.slice().sort(function (a, b) { return String(b.ko || '').length - String(a.ko || '').length; });
     for (var k = 0; k < koList.length; k++) {
@@ -1612,6 +1802,7 @@ export function offlineTranslate(text, src, dst, glossary) {
       }
     }
   }
+  out = placeNameRestore(out, prep.tokens);
   if (used.length && out.replace(/^\s+|\s+$/g, '') !== String(text).replace(/^\s+|\s+$/g, '')) {
     return {
       text: out,
