@@ -1279,4 +1279,33 @@ async function flushAll() { await flush(); await flush(); await flush(); }
   ok('클라이언트 오프라인 폴백 지역명: 푸꾸엉→Phú Cường · 소피아 센터→Sophia Center · Rạch Giá→락자');
 }
 
+
+// 37. QR 2인 방: 서버의 fav:true 메시지가 즐겨찾기 전용 키(방 코드 포함)로 들어오고 ★ 해제 시 서버 fav:false 패치
+{
+  const roomMsgs = [{ id: 7, senderId: 'u2', srcLang: 'vi', dstLang: 'ko', origText: 'Đi Rạch Giá bao lâu?', transText: '락자까지 가는데 얼마나 걸리나요?', reading: '디 랏 야 바오 러우?', readingOf: 'source', createdAt: '2026-12-29T10:00:00.000Z', engine: 'online', fav: true }];
+  const calls = [];
+  const { el, store } = boot('?room=AB3D9K&role=host&src=ko&dst=vi', async (url, init) => {
+    calls.push({ url: String(url), init });
+    if (String(url).indexOf('api/messages') !== -1) return { ok: true, json: async () => ({ ok: true, messages: roomMsgs, lastId: 7 }) };
+    if (String(url).indexOf('api/update') !== -1) return { ok: true, json: async () => ({ ok: true, message: roomMsgs[0] }) };
+    return { ok: true, json: async () => ({ ok: true }) };
+  });
+  await flushAll();
+  let favs = JSON.parse(store.getItem('dual_talk_favs_v1'));
+  assert.equal(favs.length, 1);
+  assert.equal(favs[0].room, 'AB3D9K');
+  assert.equal(favs[0].srcKey, 'r7');
+  assert.equal(favs[0].origText, 'Đi Rạch Giá bao lâu?');
+  el('tabGlossary').fire('click');
+  el('glSubFavs').fire('click');
+  assert.equal(el('favList').children.length, 1);
+  el('favList').children[0].querySelectorAll('.act-btn').find((b) => /해제/.test(b.textContent)).fire('click');
+  await flushAll();
+  assert.equal(JSON.parse(store.getItem('dual_talk_favs_v1')).length, 0);
+  const upd = calls.filter((c) => c.url.indexOf('api/update') !== -1);
+  assert.ok(upd.length >= 1, 'api/update 호출');
+  assert.deepEqual(JSON.parse(upd[upd.length - 1].init.body), { id: 7, patch: { fav: false } });
+  ok('QR 2인 방: 서버 fav 메시지 즐겨찾기 이전 + ★ 해제 시 fav:false 패치');
+}
+
 console.log('\n' + pass + ' client tests passed');
